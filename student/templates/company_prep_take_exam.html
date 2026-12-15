@@ -4,9 +4,14 @@
 {% block title %}Assessment: {{ company.name }} - {{ test_type }} Prep{% endblock %}
 
 {% block extra_head %}
+<<<<<<< HEAD
 <link rel="stylesheet" href="{% static 'css/exam.css' %}?v=4.1" nonce="{{ request.csp_nonce }}">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
 <link rel="stylesheet" href="{% static 'css/exam_compiler.css' %}?v=3.12" nonce="{{ request.csp_nonce }}">
+=======
+<link rel="stylesheet" href="{% static 'css/exam.css' %}?v=20261212-resume-file-picker" nonce="{{ request.csp_nonce }}">
+<link rel="stylesheet" href="{% static 'css/exam_compiler.css' %}?v=3.0" nonce="{{ request.csp_nonce }}">
+>>>>>>> origin/my-lms-contribution
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
 <style nonce="{{ request.csp_nonce }}">
   :root {
@@ -138,6 +143,7 @@
 {% endblock %}
 
 {% block extra_script %}
+<<<<<<< HEAD
 <<<<<<< Updated upstream
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/selection/active-line.min.js"></script>
@@ -156,4 +162,12 @@
 <script src="{% static 'js/exam_compiler.js' %}?v=2.10" nonce="{{ request.csp_nonce }}"></script>
 <script src="{% static 'js/exam.js' %}?v=3.8" nonce="{{ request.csp_nonce }}"></script>
 >>>>>>> Stashed changes
+=======
+{% if college_features and not college_features.enable_compiler %}
+<script nonce="{{ request.csp_nonce }}">window.COLLEGE_COMPILER_DISABLED = true;</script>
+{% endif %}
+<script src="{% static 'js/exam_compiler.js' %}?v=3.0" nonce="{{ request.csp_nonce }}"></script>
+<script src="{% static 'assessments/speech_voice.js' %}?v=20261211-shared-indian-voice" nonce="{{ request.csp_nonce }}"></script>
+<script src="{% static 'js/exam.js' %}?v=20261212-resume-file-picker-fullscreen" nonce="{{ request.csp_nonce }}"></script>
+>>>>>>> origin/my-lms-contribution
 {% endblock %}

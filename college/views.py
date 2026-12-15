@@ -4,11 +4,14 @@ import json
 import logging
 from django.shortcuts import get_object_or_404, render, redirect
 from django.contrib.auth.decorators import login_required, user_passes_test
+<<<<<<< HEAD
 <<<<<<< Updated upstream
 from django.contrib import messages
 from django.urls import reverse
 from django.http import JsonResponse, HttpResponse
 =======
+=======
+>>>>>>> origin/my-lms-contribution
 from django.core.exceptions import PermissionDenied
 from django.http import JsonResponse
 >>>>>>> Stashed changes
@@ -490,8 +493,11 @@ def get_students_by_group(request):
 @login_required
 @user_passes_test(is_admin)
 def college_students_page(request, college_id):
+<<<<<<< HEAD
 <<<<<<< Updated upstream
 =======
+=======
+>>>>>>> origin/my-lms-contribution
     if request.user.role in ('college_admin', 'faculty'):
         from college.permissions import get_user_college
         user_col = get_user_college(request.user)

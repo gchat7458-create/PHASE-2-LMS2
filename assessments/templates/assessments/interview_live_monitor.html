@@ -1,0 +1,91 @@
+{% extends "assessments/base.html" %}
+{% load static %}
+{% block title %}Live interview monitor · Prepwise{% endblock %}
+{% block prepwise_content %}
+<a class="back-link" href="{% url 'assessments:interview_console' %}">← Admin console</a>
+<section class="console-header">
+  <div>
+    <p class="eyebrow">LIVE INTERVIEW MONITOR</p>
+    <h1>{{ assignment.title }}</h1>
+    <p class="muted">{{ assignment.role }}{% if assignment.college %} · {{ assignment.college.name }}{% endif %} · Interview status and transcript refresh every 5 seconds.</p>
+  </div>
+  <a class="button secondary" href="{% url 'assessments:interview_assignment_edit' assignment.pk %}">Manage assignment</a>
+</section>
+
+<section
+  class="section live-monitor"
+  data-monitor-url="{% url 'assessments:interview_live_monitor_data' assignment.pk %}"
+  data-token-url="{% url 'assessments:interview_monitor_livekit_token' assignment.pk %}"
+  data-livekit-configured="{{ livekit_configured|yesno:'true,false' }}"
+>
+  <div class="monitor-toolbar">
+    <div>
+      <p class="eyebrow">ASSIGNED STUDENTS</p>
+      <h2>Live interview dashboard</h2>
+    </div>
+    <div class="monitor-toolbar-actions">
+      <span class="count" id="monitor-updated" role="status" aria-live="polite">Connecting…</span>
+      <button class="button primary" id="monitor-connect" type="button" {% if not livekit_configured %}disabled{% endif %}>
+        {% if livekit_configured %}Connect live cameras{% else %}LiveKit not configured{% endif %}
+      </button>
+    </div>
+  </div>
+  <p class="monitor-privacy-note">Assigned interviews require students to keep their camera on and share live video after consent. Only video is streamed; audio is not published and feeds are not recorded. AI notes are advisory suggestions based on answers, not misconduct findings or hiring decisions. Focus changes and face detection are best-effort signals, not proof of misconduct.</p>
+  {% if not livekit_configured %}
+    <p class="message">Add LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET to the server environment and restart Django to enable live cameras.</p>
+  {% endif %}
+  <div class="monitor-layout">
+    <section class="monitor-feed-panel" aria-label="Assigned student camera feeds">
+      <div class="monitor-panel-heading">
+        <h3>Live interviewees</h3>
+        <span class="count" id="monitor-participant-count">0 assigned</span>
+      </div>
+      <div class="student-feed-grid" id="student-feed-grid" aria-live="polite">
+        <p class="monitor-empty">Loading interview activity…</p>
+      </div>
+    </section>
+
+    <aside class="monitor-sidebar">
+      <section class="monitor-selected-card" aria-label="Selected student interview">
+        <div class="monitor-selected-video">
+          <video id="selected-feed-video" autoplay playsinline muted hidden></video>
+          <div class="monitor-video-placeholder" id="selected-feed-placeholder">Select a student to inspect their interview.</div>
+        </div>
+        <div class="monitor-selected-info">
+          <div>
+            <h3 id="selected-student-name">No student selected</h3>
+            <p id="selected-student-email">Choose a tile to view the transcript.</p>
+          </div>
+          <span class="console-state" id="selected-student-status">Waiting</span>
+        </div>
+        <p class="monitor-progress" id="selected-student-progress">No interview selected.</p>
+        <a class="text-link" id="selected-review-link" href="#" hidden>Open full review →</a>
+      </section>
+
+      <section class="monitor-side-panel">
+        <div class="monitor-panel-heading">
+          <h3>AI follow-up alerts</h3>
+          <span class="monitor-advisory-label">Advisory</span>
+        </div>
+        <div class="monitor-alert-list" id="monitor-alert-list">
+          <p class="monitor-empty">No AI notes yet.</p>
+        </div>
+      </section>
+
+      <section class="monitor-side-panel monitor-transcript-panel">
+        <div class="monitor-panel-heading">
+          <h3>Selected transcript</h3>
+          <span class="count" id="selected-transcript-count">0 messages</span>
+        </div>
+        <div class="monitor-transcript" id="selected-transcript">
+          <p class="monitor-empty">Select a student to see their interview transcript.</p>
+        </div>
+      </section>
+    </aside>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+{% if livekit_configured %}<script src="{% static 'assessments/livekit-client.bundle.js' %}" defer></script>{% endif %}
+<script src="{% static 'assessments/interview_monitor.js' %}?v=20261119-stop-unauthorized-polling" defer></script>
+{% endblock %}

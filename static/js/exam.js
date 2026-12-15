@@ -64,6 +64,17 @@
     }
   }
 
+  function isInterviewFilePickerActive() {
+    return (
+      interviewFilePickerOpen ||
+      Date.now() < interviewFilePickerSuppressionUntil
+    );
+  }
+
+  window.addEventListener("focus", () => {
+    if (interviewFilePickerOpen) releaseInterviewFilePicker();
+  });
+
   function setupQuestionFlow(form, onQuestionChange) {
     const questionBlocks = Array.from(form.querySelectorAll(".question-block"));
     const progressEl = document.getElementById("question-progress");
@@ -200,6 +211,9 @@
 
     const isAnswered = (block) => {
       const questionType = block.dataset.questionType;
+      if (questionType === "AI_INTERVIEW") {
+        return block.dataset.interviewCompleted === "true";
+      }
       if (questionType === "Code") {
         const questionId = block.dataset.questionId;
         const compiler = examCompilers[questionId];
@@ -274,6 +288,193 @@
       });
     };
 
+    const interviewBlocks = questionBlocks.filter(
+      (block) => block.dataset.questionType === "AI_INTERVIEW",
+    );
+    if (interviewBlocks.length) {
+      const dialog = document.createElement("dialog");
+      dialog.className = "exam-ai-interview-dialog";
+      dialog.setAttribute("aria-labelledby", "exam-ai-interview-dialog-title");
+
+      const header = document.createElement("div");
+      header.className = "exam-ai-interview-dialog-header";
+      const title = document.createElement("h2");
+      title.id = "exam-ai-interview-dialog-title";
+      title.textContent = "AI Interview";
+      const openStandaloneLink = document.createElement("a");
+      openStandaloneLink.className = "exam-ai-interview-open";
+      openStandaloneLink.textContent = "Open interview in a new tab";
+      openStandaloneLink.target = "_blank";
+      openStandaloneLink.rel = "noopener";
+      openStandaloneLink.hidden = true;
+      const resumeFullscreenButton = document.createElement("button");
+      resumeFullscreenButton.className = "exam-ai-interview-fullscreen-recovery";
+      resumeFullscreenButton.type = "button";
+      resumeFullscreenButton.textContent = "Resume fullscreen";
+      resumeFullscreenButton.hidden = true;
+      const closeButton = document.createElement("button");
+      closeButton.type = "button";
+      closeButton.className = "exam-ai-interview-dialog-close";
+      closeButton.setAttribute("aria-label", "Return to exam");
+      closeButton.textContent = "Return to exam";
+      header.append(title, openStandaloneLink, resumeFullscreenButton, closeButton);
+
+      const frame = document.createElement("iframe");
+      frame.className = "exam-ai-interview-frame";
+      frame.title = "AI interview";
+      frame.allow = "microphone; camera; fullscreen";
+      frame.src = "about:blank";
+      dialog.append(header, frame);
+      document.body.appendChild(dialog);
+
+      let activeInterviewBlock = null;
+      let activeInterviewAction = null;
+      let interviewReadyTimeout = null;
+      const clearInterviewReadyTimeout = () => {
+        if (interviewReadyTimeout !== null) {
+          window.clearTimeout(interviewReadyTimeout);
+          interviewReadyTimeout = null;
+        }
+      };
+      const closeDialog = () => {
+        if (dialog.open) dialog.close();
+      };
+
+      closeButton.addEventListener("click", closeDialog);
+      resumeFullscreenButton.addEventListener("click", async () => {
+        const resumed = await enterFullscreen();
+        if (resumed) {
+          resumeFullscreenButton.hidden = true;
+        } else {
+          showSecurityNotice(
+            "Fullscreen could not be restored. Use the browser fullscreen control to continue.",
+            "warn",
+            4000,
+          );
+        }
+      });
+      dialog.addEventListener("close", () => {
+        clearInterviewReadyTimeout();
+        frame.src = "about:blank";
+        openStandaloneLink.hidden = true;
+        activeInterviewAction?.focus({ preventScroll: true });
+        activeInterviewBlock = null;
+        activeInterviewAction = null;
+      });
+
+      window.addEventListener("message", (event) => {
+        if (
+          event.origin !== window.location.origin ||
+          event.source !== frame.contentWindow ||
+          !activeInterviewBlock ||
+          !event.data ||
+          typeof event.data !== "object"
+        ) {
+          return;
+        }
+
+        const message = event.data;
+        if (message.type === "exam-ai-interview-file-picker-open") {
+          interviewFilePickerOpen = true;
+          interviewFilePickerSuppressionUntil = 0;
+          if (interviewFilePickerTimeout !== null) {
+            clearTimeout(interviewFilePickerTimeout);
+          }
+          interviewFilePickerTimeout = window.setTimeout(
+            releaseInterviewFilePicker,
+            120000,
+          );
+          return;
+        }
+        if (message.type === "exam-ai-interview-file-picker-closed") {
+          releaseInterviewFilePicker();
+          const isFullscreen = !!(
+            document.fullscreenElement ||
+            document.webkitFullscreenElement ||
+            document.mozFullScreenElement ||
+            document.msFullscreenElement
+          );
+          if (!enforceFullscreen || !examInProgress || isFullscreen) return;
+
+          enterFullscreen().then((restored) => {
+            const fullscreenRestored =
+              restored ||
+              document.fullscreenElement ||
+              document.webkitFullscreenElement ||
+              document.mozFullScreenElement ||
+              document.msFullscreenElement;
+            if (fullscreenRestored) return;
+            resumeFullscreenButton.hidden = false;
+            showSecurityNotice(
+              "Resume fullscreen to continue. Choosing a resume was not counted as a tab switch.",
+              "warn",
+              5000,
+            );
+          });
+          return;
+        }
+        if (
+          String(message.scheduledExamId) !== String(scheduledExamId) ||
+          String(message.questionId) !== activeInterviewBlock.dataset.questionId
+        ) {
+          return;
+        }
+        if (message.type === "exam-ai-interview-ready") {
+          clearInterviewReadyTimeout();
+          openStandaloneLink.hidden = true;
+          return;
+        }
+
+        if (message.type === "exam-ai-interview-close") {
+          closeDialog();
+          return;
+        }
+        if (message.type === "exam-ai-interview-security-violation") {
+          registerSecurityViolation(message.reason || "interview clipboard action");
+          return;
+        }
+        if (message.type !== "exam-ai-interview-completed") return;
+
+        const score = Number(message.score);
+        if (!Number.isFinite(score) || score < 0 || score > 100) return;
+        activeInterviewBlock.dataset.interviewCompleted = "true";
+        const count = activeInterviewBlock.querySelector(".exam-ai-interview-count");
+        if (count) count.textContent = `Completed · score ${score}/100`;
+        if (activeInterviewAction) {
+          activeInterviewAction.textContent = "Review feedback";
+        }
+        updatePaletteState();
+      });
+
+      interviewBlocks.forEach((block) => {
+        const action = block.querySelector(".exam-ai-interview-action");
+        if (!action) return;
+        action.addEventListener("click", (event) => {
+          event.preventDefault();
+          const interviewUrl = new URL(
+            action.dataset.interviewUrl,
+            window.location.origin,
+          );
+          if (interviewUrl.origin !== window.location.origin) return;
+          const standaloneUrl = new URL(interviewUrl);
+          standaloneUrl.searchParams.delete("embed");
+          openStandaloneLink.href = standaloneUrl.toString();
+          openStandaloneLink.hidden = true;
+          interviewUrl.searchParams.set("embed", "1");
+          activeInterviewBlock = block;
+          activeInterviewAction = action;
+          frame.src = interviewUrl.toString();
+          dialog.showModal();
+          clearInterviewReadyTimeout();
+          interviewReadyTimeout = window.setTimeout(() => {
+            if (activeInterviewBlock === block) {
+              openStandaloneLink.hidden = false;
+            }
+          }, 5000);
+        });
+      });
+    }
+
     const updateQuestionVisibility = () => {
       questionBlocks.forEach((block, idx) => {
         const isActive = idx === currentIndex && matchesFilter(block, idx);
@@ -290,6 +491,7 @@
           compilerContainer.style.display = isActive ? "block" : "none";
         }
       });
+<<<<<<< HEAD
       const activeBlock = questionBlocks[currentIndex];
       const activeCodingLayout = activeBlock
         ? document.getElementById(`coding-question-layout-${activeBlock.dataset.questionId}`)
@@ -298,6 +500,9 @@
         "code-question-active",
         Boolean(activeCodingLayout && matchesFilter(activeBlock, currentIndex))
       );
+=======
+      document.dispatchEvent(new Event("exam-question-changed"));
+>>>>>>> origin/my-lms-contribution
 
       prevBtn.disabled = !hasPrevVisible();
       nextBtn.hidden = !hasNextVisible();
@@ -548,6 +753,7 @@
 
   function visibilityHandler() {
     if (!examInProgress) return;
+    if (isInterviewFilePickerActive()) return;
     if (document.visibilityState === "hidden") {
       // Allow brief 1.5s grace period immediately upon clicking start for initial full-screen transition
       if (Date.now() - examStartedAt < 1500) return;
@@ -557,6 +763,14 @@
 
   function windowBlurHandler() {
     if (!examInProgress) return;
+    if (isInterviewFilePickerActive()) return;
+    const interviewDialog = document.querySelector(".exam-ai-interview-dialog");
+    if (
+      interviewDialog?.open &&
+      interviewDialog.contains(document.activeElement)
+    ) {
+      return;
+    }
     if (Date.now() - examStartedAt < 1500) return;
     registerSecurityViolation("window blur / tab switch");
   }
@@ -678,6 +892,7 @@
 
   function fullscreenChangeHandler() {
     if (!enforceFullscreen || !examInProgress) return;
+    if (isInterviewFilePickerActive()) return;
     const isFullscreen = !!(document.fullscreenElement || document.webkitFullscreenElement ||
       document.mozFullScreenElement || document.msFullscreenElement);
     if (!isFullscreen) {
@@ -825,6 +1040,20 @@
   let examInProgress = false;
   let enforceFullscreen = false;
   let examStartedAt = 0;
+  let interviewFilePickerOpen = false;
+  let interviewFilePickerTimeout = null;
+  let interviewFilePickerSuppressionUntil = 0;
+
+  function releaseInterviewFilePicker() {
+    if (interviewFilePickerOpen) {
+      interviewFilePickerSuppressionUntil = Date.now() + 1500;
+    }
+    interviewFilePickerOpen = false;
+    if (interviewFilePickerTimeout !== null) {
+      clearTimeout(interviewFilePickerTimeout);
+      interviewFilePickerTimeout = null;
+    }
+  }
 
   let deviceToken = sessionStorage.getItem('exam_device_token');
   if (!deviceToken) {
@@ -1162,7 +1391,9 @@
 
         const qText = document.createElement("p");
         const strong = document.createElement("strong");
-        strong.textContent = `Q${index + 1}: `;
+        strong.textContent = q.type === "AI_INTERVIEW"
+          ? "Interview focus: "
+          : `Q${index + 1}: `;
         qText.appendChild(strong);
         qText.appendChild(document.createTextNode(q.text));
         qDiv.appendChild(qText);
@@ -1273,6 +1504,237 @@
           qDiv.appendChild(textarea);
         }
 
+        if (q.type === "VOICE") {
+          const voiceCard = document.createElement("section");
+          voiceCard.className = "voice-response-card";
+          voiceCard.setAttribute("aria-label", "Voice response controls");
+
+          const voiceHeader = document.createElement("div");
+          voiceHeader.className = "voice-response-header";
+          const voiceTitle = document.createElement("strong");
+          voiceTitle.textContent = "Spoken answer";
+          const voiceLanguage = q.voice_response_language || "en-IN";
+          const languageLabels = {
+            "en-IN": "English (India)",
+            "en-US": "English (US)",
+            "en-GB": "English (UK)",
+            "hi-IN": "Hindi",
+            "ta-IN": "Tamil",
+            "te-IN": "Telugu",
+          };
+          const languageBadge = document.createElement("span");
+          languageBadge.textContent = languageLabels[voiceLanguage] || voiceLanguage;
+          voiceHeader.append(voiceTitle, languageBadge);
+
+          const voiceActions = document.createElement("div");
+          voiceActions.className = "voice-response-actions";
+          const speakButton = document.createElement("button");
+          speakButton.type = "button";
+          speakButton.className = "voice-response-button voice-prompt-button";
+          speakButton.textContent = "▶ Listen to question";
+          const recordButton = document.createElement("button");
+          recordButton.type = "button";
+          recordButton.className = "voice-response-button voice-record-button";
+          recordButton.textContent = "● Record answer";
+          voiceActions.append(speakButton, recordButton);
+
+          const transcriptLabel = document.createElement("label");
+          transcriptLabel.className = "voice-response-transcript-label";
+          transcriptLabel.textContent = "Your transcript";
+          const transcript = document.createElement("textarea");
+          transcript.name = `q${q.id}`;
+          transcript.rows = 4;
+          transcript.maxLength = 10000;
+          transcript.required = true;
+          transcript.setAttribute("aria-label", "Your voice response transcript");
+          transcript.placeholder = "Your transcript will appear here. You can also type your answer.";
+          const answerKey = `exam_ans_${getCurrentUserId()}_${scheduledExamId}_${q.id}`;
+          const savedAnswer = localStorage.getItem(answerKey) ?? savedAnswers[q.id];
+          if (savedAnswer !== undefined && savedAnswer !== null) {
+            transcript.value = savedAnswer;
+            localStorage.setItem(answerKey, savedAnswer);
+          }
+
+          const voiceStatus = document.createElement("p");
+          voiceStatus.className = "voice-response-status";
+          voiceStatus.setAttribute("role", "status");
+          voiceStatus.setAttribute("aria-live", "polite");
+          voiceStatus.textContent = "Your audio is not saved by the LMS; only the transcript is submitted.";
+
+          voiceCard.append(voiceHeader, voiceActions, transcriptLabel, transcript, voiceStatus);
+          qDiv.appendChild(voiceCard);
+
+          const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+          if (!SpeechRecognition) {
+            recordButton.hidden = true;
+            voiceStatus.textContent = "Speech recognition is not supported in this browser. Type your answer in the transcript box.";
+          } else {
+            let recognition = null;
+            let initialTranscript = "";
+            let recognitionSegments = [];
+            let recognitionError = "";
+            const finishRecording = () => {
+              recordButton.disabled = false;
+              recordButton.setAttribute("aria-pressed", "false");
+              recordButton.textContent = "● Record answer";
+              qDiv.dataset.voiceRecording = "false";
+            };
+
+            recordButton.addEventListener("click", () => {
+              if (qDiv.dataset.voiceRecording === "true") {
+                recognition?.stop();
+                voiceStatus.textContent = "Finishing transcription…";
+                return;
+              }
+
+              window.speechSynthesis?.cancel();
+              recognition = new SpeechRecognition();
+              recognition.lang = voiceLanguage;
+              recognition.continuous = true;
+              recognition.interimResults = true;
+              initialTranscript = transcript.value.trim();
+              recognitionSegments = [];
+              recognitionError = "";
+              recordButton.disabled = true;
+              voiceStatus.textContent = "Requesting microphone access…";
+
+              recognition.onstart = () => {
+                recordButton.disabled = false;
+                recordButton.setAttribute("aria-pressed", "true");
+                recordButton.textContent = "■ Stop recording";
+                qDiv.dataset.voiceRecording = "true";
+                voiceStatus.textContent = "Listening… speak clearly, then stop and review the transcript.";
+              };
+
+              recognition.onresult = (event) => {
+                for (let resultIndex = event.resultIndex; resultIndex < event.results.length; resultIndex += 1) {
+                  recognitionSegments[resultIndex] = event.results[resultIndex][0].transcript.trim();
+                }
+                const dictatedText = recognitionSegments.filter(Boolean).join(" ").trim();
+                transcript.value = [initialTranscript, dictatedText].filter(Boolean).join(" ");
+                transcript.dispatchEvent(new Event("input", { bubbles: true }));
+              };
+
+              recognition.onerror = (event) => {
+                const errors = {
+                  "not-allowed": "Microphone permission was denied. Allow microphone access or type your answer.",
+                  "no-speech": "No speech was detected. Try again or type your answer.",
+                  "audio-capture": "No microphone was found. Connect a microphone or type your answer.",
+                  network: "Browser speech recognition is unavailable right now. You can type your answer.",
+                  "language-not-supported": "This browser does not support speech recognition for the selected language. Type your answer instead.",
+                };
+                recognitionError = errors[event.error] || "Speech recognition stopped. Your typed answer is still available.";
+                voiceStatus.textContent = recognitionError;
+              };
+
+              recognition.onend = () => {
+                const dictatedText = recognitionSegments.filter(Boolean).join(" ").trim();
+                finishRecording();
+                if (!recognitionError) {
+                  voiceStatus.textContent = dictatedText
+                    ? "Transcript ready. Review and correct it before submitting."
+                    : "No speech was transcribed. Try again or type your answer.";
+                }
+              };
+
+              try {
+                recognition.start();
+              } catch (error) {
+                finishRecording();
+                recordButton.disabled = false;
+                voiceStatus.textContent = "Could not start speech recognition. Check microphone permissions or type your answer.";
+                console.error("Could not start voice response recognition.", error);
+              }
+            });
+
+            document.addEventListener("exam-question-changed", () => {
+              if (qDiv.style.display !== "none" || qDiv.dataset.voiceRecording !== "true") return;
+              recognition?.stop();
+              voiceStatus.textContent = "Recording stopped because you moved to another question. Review your transcript.";
+            });
+          }
+
+          if (!("speechSynthesis" in window)) {
+            speakButton.disabled = true;
+            speakButton.title = "Question read-aloud is not supported in this browser.";
+          } else {
+            speakButton.addEventListener("click", () => {
+              if (window.speechSynthesis.speaking) {
+                window.speechSynthesis.cancel();
+                speakButton.textContent = "▶ Listen to question";
+                return;
+              }
+              speakButton.disabled = true;
+              const started = window.prepwiseSpeechVoice?.speak(q.text, voiceLanguage, {
+                onstart: ({ voice, isIndianEnglishFemaleVoice }) => {
+                  speakButton.disabled = false;
+                  speakButton.textContent = "■ Stop playback";
+                  voiceStatus.textContent = isIndianEnglishFemaleVoice
+                    ? "Reading aloud with the Indian English female interviewer voice…"
+                    : voice
+                      ? `Reading aloud with ${voice.name}.`
+                      : "Reading aloud with your browser's default voice.";
+                },
+                onend: () => {
+                  speakButton.disabled = false;
+                  speakButton.textContent = "▶ Listen to question";
+                  voiceStatus.textContent = "Question playback finished. Record or type your answer.";
+                },
+                onerror: () => {
+                  speakButton.disabled = false;
+                  speakButton.textContent = "▶ Listen to question";
+                  voiceStatus.textContent = "Could not play audio. You can read the question and type your answer.";
+                },
+              });
+              if (!started) {
+                speakButton.disabled = false;
+                voiceStatus.textContent = "Could not play audio. You can read the question and type your answer.";
+              }
+            });
+          }
+
+          transcript.addEventListener("input", () => {
+            voiceStatus.dataset.draft = "true";
+          });
+        }
+
+        if (q.type === "AI_INTERVIEW") {
+          qDiv.dataset.interviewCompleted = q.ai_interview_completed ? "true" : "false";
+          const interviewPanel = document.createElement("div");
+          interviewPanel.className = "exam-ai-interview-panel";
+          const interviewHeading = document.createElement("div");
+          interviewHeading.className = "exam-ai-interview-heading";
+          const interviewKicker = document.createElement("span");
+          interviewKicker.className = "exam-ai-kicker";
+          interviewKicker.textContent = "AI INTERVIEW";
+          const interviewRole = document.createElement("strong");
+          interviewRole.textContent = q.ai_interview_role || "AI Interview";
+          interviewHeading.append(interviewKicker, interviewRole);
+
+          const jobDescription = q.ai_interview_job_description || "";
+          const interviewDescription = document.createElement("p");
+          interviewDescription.textContent = `${jobDescription.slice(0, 320)}${jobDescription.length > 320 ? "…" : ""}`;
+
+          const interviewMeta = document.createElement("div");
+          interviewMeta.className = "exam-ai-interview-meta";
+          const interviewQuestionCount = document.createElement("span");
+          interviewQuestionCount.className = "exam-ai-interview-count";
+          interviewQuestionCount.textContent = q.ai_interview_completed
+            ? `Completed · score ${q.ai_interview_score ?? 0}/100`
+            : `${q.ai_interview_question_limit || 6} questions`;
+          const interviewAction = document.createElement("button");
+          interviewAction.type = "button";
+          interviewAction.className = "exam-ai-interview-action";
+          interviewAction.dataset.interviewUrl = `/prepwise/exams/${scheduledExamId}/questions/${q.id}/start/`;
+          interviewAction.setAttribute("aria-haspopup", "dialog");
+          interviewAction.textContent = q.ai_interview_completed
+            ? "Review feedback"
+            : "Start interview in exam";
+          interviewMeta.append(interviewQuestionCount, interviewAction);
+          interviewPanel.append(interviewHeading, interviewDescription, interviewMeta);
+          qDiv.appendChild(interviewPanel);
+        }
+
         if (q.type === "Code") {
           const codingLayout = document.createElement("div");
           codingLayout.id = `coding-question-layout-${q.id}`;
@@ -1287,7 +1749,7 @@
           codingLayout.append(promptPane, compilerWrapper);
           form.appendChild(codingLayout);
 
-          examCompilers[q.id] = new ExamCompiler(`compiler-container-${q.id}`, q.id);
+          examCompilers[q.id] = new ExamCompiler(`compiler-container-${q.id}`, q.id, q);
 
           const storageKey = examCompilers[q.id].getStorageKey();
           let savedAnswer = localStorage.getItem(storageKey);
@@ -1416,6 +1878,18 @@
 
     form.addEventListener("submit", function (e) {
       e.preventDefault();
+      const activeVoiceQuestion = document.querySelector(
+        '.question-block[data-voice-recording="true"]',
+      );
+      if (activeVoiceQuestion) {
+        e.stopImmediatePropagation();
+        const recordButton = activeVoiceQuestion.querySelector(".voice-record-button");
+        const voiceStatus = activeVoiceQuestion.querySelector(".voice-response-status");
+        voiceStatus.textContent = "Stop recording and review the transcript before submitting the exam.";
+        recordButton?.click();
+        return;
+      }
+      window.speechSynthesis?.cancel();
       accumulateCurrentQuestionTime();
       sendLiveUpdate("submitted");
       const answers = [];

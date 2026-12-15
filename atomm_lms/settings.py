@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/5.1/ref/settings/
 from pathlib import Path
 import environ
 import os
+from urllib.parse import urlsplit
 from csp.constants import NONCE
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.validators import validate_email
@@ -34,18 +35,40 @@ MEDIA_ROOT = BASE_DIR / 'media'
 #ITS_DANGEROUS_SECRET = env("ITS_DANGEROUS_SECRET")
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = env('SECRET_KEY')
+GROQ_API_KEY = env('GROQ_API_KEY', default='')
+GROQ_MODEL = env('GROQ_MODEL', default='openai/gpt-oss-120b')
+LIVEKIT_URL = env('LIVEKIT_URL', default='').strip()
+LIVEKIT_API_KEY = env('LIVEKIT_API_KEY', default='')
+LIVEKIT_API_SECRET = env('LIVEKIT_API_SECRET', default='')
+LIVEKIT_CONFIGURED = bool(LIVEKIT_URL and LIVEKIT_API_KEY and LIVEKIT_API_SECRET)
+MOCK_INTERVIEW_QUESTION_LIMIT = 12
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env.bool('DEBUG', default=False)
+
+if any((LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET)) and not LIVEKIT_CONFIGURED:
+    raise ImproperlyConfigured(
+        'LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET must be configured together.'
+    )
+if LIVEKIT_URL:
+    livekit_url = urlsplit(LIVEKIT_URL)
+    if livekit_url.scheme not in {'ws', 'wss'} or not livekit_url.netloc:
+        raise ImproperlyConfigured('LIVEKIT_URL must be a ws:// or wss:// URL.')
+    if not DEBUG and livekit_url.scheme != 'wss':
+        raise ImproperlyConfigured('LIVEKIT_URL must use wss:// outside DEBUG mode.')
 
 ALLOWED_HOSTS = env.list(
     'ALLOWED_HOSTS',
     default=[
         '127.0.0.1',
         'localhost',
+<<<<<<< HEAD
         'lms.atomshaale.com',
         'www.lms.atomshaale.com',
         '.atomshaale.com',
+=======
+        '192.168.0.39',
+>>>>>>> origin/my-lms-contribution
         '.ngrok-free.dev',
         '.ngrok.io',
         '.ngrok.app',
@@ -55,11 +78,17 @@ ALLOWED_HOSTS = env.list(
 CSRF_TRUSTED_ORIGINS = env.list(
     'CSRF_TRUSTED_ORIGINS',
     default=[
+<<<<<<< HEAD
         'https://lms.atomshaale.com',
         'https://www.lms.atomshaale.com',
         'http://lms.atomshaale.com',
         'http://www.lms.atomshaale.com',
         'https://*.atomshaale.com',
+=======
+        'http://127.0.0.1:8000',
+        'http://localhost:8000',
+        'http://192.168.0.39:8000',
+>>>>>>> origin/my-lms-contribution
         'https://*.ngrok-free.dev',
         'https://*.ngrok.io',
         'https://*.ngrok.app',
@@ -88,6 +117,7 @@ INSTALLED_APPS = [
     'csp',
     'company_prep',
     'pre_assessment',
+    'assessments.apps.AssessmentsConfig',
 ]
 #added AUTH_USER_MODEL to make django use 'users.User' 
 AUTH_USER_MODEL = 'users.User'
@@ -119,11 +149,15 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+<<<<<<< HEAD
 <<<<<<< Updated upstream
                 'django.template.context_processors.csrf',
 =======
                 'college.context_processors.college_features',
 >>>>>>> Stashed changes
+=======
+                'college.context_processors.college_features',
+>>>>>>> origin/my-lms-contribution
             ],
         },
     },
@@ -321,7 +355,12 @@ SESSION_COOKIE_HTTPONLY = True
 CSRF_COOKIE_HTTPONLY = True
 SECURE_SSL_REDIRECT = env.bool('SECURE_SSL_REDIRECT', default=not DEBUG)
 
-#### CONTENT SECURITY POLICIES CSP  
+#### CONTENT SECURITY POLICIES CSP
+livekit_connect_sources = (
+    (f'{livekit_url.scheme}://{livekit_url.netloc}',)
+    if LIVEKIT_URL
+    else ()
+)
 CONTENT_SECURITY_POLICY = {
     "DIRECTIVES": {
         "default-src": ("'self'",),
@@ -329,7 +368,13 @@ CONTENT_SECURITY_POLICY = {
         "style-src": ("'self'", "https://fonts.googleapis.com", "https://cdnjs.cloudflare.com"),
         "font-src": ("'self'", "https://fonts.gstatic.com"),
         "img-src": ("'self'", "data:", "blob:", "https://s3.amazonaws.com", "https://*.amazonaws.com"),
-        "connect-src": ("'self'", "https://s3.amazonaws.com", "https://*.amazonaws.com"),
+        "connect-src": (
+            "'self'",
+            "https://s3.amazonaws.com",
+            "https://*.amazonaws.com",
+            "https://*.storage.googleapis.com",
+            *livekit_connect_sources,
+        ),
         "object-src": ("'none'",),
         "base-uri": ("'self'",),
         "form-action": ("'self'",),

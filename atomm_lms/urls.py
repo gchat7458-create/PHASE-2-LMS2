@@ -24,6 +24,7 @@ urlpatterns = [
     path('tpo/', include('tpo.urls')),
     path('pre-assessment/', include('pre_assessment.urls')),
     path('company-prep/', include('company_prep.urls')),
+    path('prepwise/', include('assessments.urls')),
     
     path('api/admin/', include('admin_panel.urls')),   
 ]

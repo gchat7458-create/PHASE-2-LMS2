@@ -1,0 +1,80 @@
+{% extends "assessments/base.html" %}
+{% load static %}
+{% block title %}{% if assignment %}Edit{% else %}New{% endif %} interview assignment · Prepwise{% endblock %}
+{% block prepwise_content %}
+<a class="back-link" href="/api/admin/admin/assessment/">← Admin assessment</a>
+<section class="form-card console-form-card">
+  <p class="eyebrow">INTERVIEW SETUP</p>
+  <h1>{% if assignment %}Edit assignment{% else %}Create an assignment{% endif %}</h1>
+  <p class="muted">Set the role and job description, choose the students, and set the maximum number of AI interviewer questions.</p>
+  {% if is_global_admin %}
+    <form method="get" class="tenant-picker">
+      <label for="assignment-college">College workspace</label>
+      <div class="tenant-picker-controls">
+        <select id="assignment-college" name="college" required>
+          <option value="">Select a college</option>
+          {% for college in colleges %}
+            <option value="{{ college.pk }}" {% if selected_college.pk == college.pk %}selected{% endif %}>{{ college.name }}</option>
+          {% endfor %}
+        </select>
+        <button class="button secondary" type="submit">Load students</button>
+      </div>
+      <p class="field-help">Choose the college before filling out the assignment. The student list is limited to this college.</p>
+    </form>
+  {% elif selected_college %}
+    <div class="tenant-context-card"><span>COLLEGE</span><strong>{{ selected_college.name }}</strong></div>
+  {% endif %}
+  <form method="post" class="stack-form console-assignment-form">
+    {% csrf_token %}
+    {{ form.college }}
+    {{ form.college.errors }}
+    {% for field in form %}
+      {% if field.name != "students" and field.name != "is_active" and field.name != "college" %}
+        <div class="console-field">
+          {{ field.label_tag }}
+          {{ field }}
+          {% if field.help_text %}<p class="field-help">{{ field.help_text }}</p>{% endif %}
+          {{ field.errors }}
+        </div>
+      {% endif %}
+    {% endfor %}
+
+    <fieldset class="student-picker">
+      <legend>Assign students</legend>
+      <p class="field-help">Choose the active students who should receive this interview. Search by name or email, then select recipients.</p>
+      <div class="student-picker-controls">
+        <label class="sr-only" for="student-search">Search active students</label>
+        <input id="student-search" class="student-search" type="search" placeholder="Search by name or email" autocomplete="off">
+        <div class="student-picker-actions">
+          <button class="button secondary" id="select-visible-students" type="button">Select matching</button>
+          <button class="button secondary" id="clear-student-selection" type="button">Clear selection</button>
+        </div>
+      </div>
+      {{ form.students.errors }}
+      <div id="student-options" class="student-options" role="group" aria-label="Active students">
+        {% if selected_college %}{{ form.students }}{% else %}<p class="muted">Select a college above to load its active students.</p>{% endif %}
+      </div>
+      <p id="student-count" class="student-picker-count" aria-live="polite"></p>
+    </fieldset>
+
+    {% if assignment %}
+      <div class="active-toggle">{{ form.is_active }} {{ form.is_active.label_tag }}<p class="field-help">Paused assignments are hidden from students. Existing interviews remain available.</p>{{ form.is_active.errors }}</div>
+    {% else %}
+      {{ form.is_active.as_hidden }}
+    {% endif %}
+    <div class="console-form-actions">
+      <a class="button secondary" href="/api/admin/admin/assessment/">Cancel</a>
+      <button class="button primary" type="submit" {% if not selected_college %}disabled{% endif %}>Save assignment</button>
+    </div>
+  </form>
+  {% if assignment %}
+    <div class="assignment-management-links">
+      <a class="text-link" href="{% url 'assessments:interview_live_monitor' assignment.pk %}">Open live monitor</a>
+      <a class="text-link delete-assignment-link" href="{% url 'assessments:interview_assignment_delete' assignment.pk %}">Delete assignment</a>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{% static 'assessments/student-picker.js' %}" nonce="{{ request.csp_nonce }}" defer></script>
+{% endblock %}

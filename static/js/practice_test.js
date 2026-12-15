@@ -784,9 +784,13 @@
           codingLayout.append(promptPane, compilerWrapper);
           questionContainer.appendChild(codingLayout);
 
+<<<<<<< HEAD
           practiceCompilers[q.id] = new ExamCompiler(`practice-compiler-container-${q.id}`, q.id, '/practicetest/api/compile-code/', 'practiceCompilers');
         } else {
           questionContainer.appendChild(div);
+=======
+          practiceCompilers[q.id] = new ExamCompiler(`practice-compiler-container-${q.id}`, q.id, q, '/practicetest/api/compile-code/', 'practiceCompilers', '/exam/api/compile-code/');
+>>>>>>> origin/my-lms-contribution
         }
       });
 

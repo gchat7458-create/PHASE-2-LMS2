@@ -1,0 +1,20 @@
+{% extends "assessments/base.html" %}
+{% block title %}{{ exam.title }} · Prepwise{% endblock %}
+{% block prepwise_content %}
+<a class="back-link" href="{% url 'assessments:home' %}">← Dashboard</a>
+<section class="form-card">
+  <span class="tag">{{ exam.company }}</span>
+  <h1>{{ exam.title }}</h1>
+  <p class="muted">{{ exam.description|default:"Answer the questions in this company question bank." }}</p>
+  <div class="exam-facts"><span>{{ exam.questions.count }} questions</span><span>{{ exam.duration_minutes }} minutes suggested</span><span>Multiple choice</span></div>
+  {% if exam.questions.exists %}
+    <form method="post" class="start-exam-form">
+      {% csrf_token %}
+      <p class="muted small">Your answers are scored automatically when you submit. You can leave questions blank.</p>
+      <button class="button primary" type="submit">Start exam <span aria-hidden="true">→</span></button>
+    </form>
+  {% else %}
+    <div class="message error">This exam does not have any questions yet.</div>
+  {% endif %}
+</section>
+{% endblock %}

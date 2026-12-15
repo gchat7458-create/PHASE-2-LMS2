@@ -158,6 +158,7 @@
   }
   .btn-features { background: #4f46e5; color: #ffffff; }
   .btn-features:hover { background: #4338ca; }
+<<<<<<< HEAD
   .btn-save-licensing {
     background: #008037;
     color: #ffffff;
@@ -225,6 +226,8 @@
   .btn-cp-green:active {
     transform: translateY(0) scale(0.98);
   }
+=======
+>>>>>>> origin/my-lms-contribution
   .btn-admins { background: #0284c7; color: #ffffff; }
   .btn-admins:hover { background: #0369a1; }
   .admin-tag {
@@ -356,7 +359,11 @@
     transition: .25s;
     border-radius: 50%;
   }
+<<<<<<< HEAD
   input:checked + .slider { background-color: #008037; }
+=======
+  input:checked + .slider { background-color: #4f46e5; }
+>>>>>>> origin/my-lms-contribution
   input:checked + .slider:before { transform: translateX(20px); }
 
   .form-group-cp {
@@ -552,38 +559,66 @@
             <td>
               <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center;">
                 {% if item.features.subscription_status == 'active' %}
+<<<<<<< HEAD
                   <button type="button" class="btn-action btn-cp-green"
+=======
+                  <button type="button" class="btn-action"
+                          style="background: #f59e0b; color: #ffffff;"
+>>>>>>> origin/my-lms-contribution
                           onclick="toggleSubscriptionQuick('{{ item.college.id }}', 'pause', '{{ item.college.name|escapejs }}')"
                           title="Pause institution access">
                     <i class="fa-solid fa-pause"></i> Pause
                   </button>
                 {% elif item.features.subscription_status == 'paused' %}
+<<<<<<< HEAD
                   <button type="button" class="btn-action btn-cp-green"
+=======
+                  <button type="button" class="btn-action"
+                          style="background: #10b981; color: #ffffff;"
+>>>>>>> origin/my-lms-contribution
                           onclick="toggleSubscriptionQuick('{{ item.college.id }}', 'resume', '{{ item.college.name|escapejs }}')"
                           title="Resume institution access">
                     <i class="fa-solid fa-play"></i> Resume
                   </button>
                 {% else %}
+<<<<<<< HEAD
                   <button type="button" class="btn-action btn-cp-green"
+=======
+                  <button type="button" class="btn-action"
+                          style="background: #ef4444; color: #ffffff;"
+>>>>>>> origin/my-lms-contribution
                           onclick="openSubscriptionModal('{{ item.college.id }}', '{{ item.college.name|escapejs }}')"
                           title="Renew expired subscription">
                     <i class="fa-solid fa-calendar-plus"></i> Renew
                   </button>
                 {% endif %}
 
+<<<<<<< HEAD
                 <button type="button" class="btn-action btn-cp-green"
+=======
+                <button type="button" class="btn-action"
+                        style="background: #0ea5e9; color: #ffffff;"
+>>>>>>> origin/my-lms-contribution
                         onclick="openSubscriptionModal('{{ item.college.id }}', '{{ item.college.name|escapejs }}')"
                         title="Manage subscription period dates">
                   <i class="fa-solid fa-calendar-days"></i> Period
                 </button>
 
+<<<<<<< HEAD
                 <button type="button" class="btn-action btn-cp-green"
+=======
+                <button type="button" class="btn-action btn-features"
+>>>>>>> origin/my-lms-contribution
                         onclick="openFeatureModal('{{ item.college.id }}', '{{ item.college.name|escapejs }}')"
                         title="Toggle modules matrix">
                   <i class="fa-solid fa-sliders"></i> Features
                 </button>
 
+<<<<<<< HEAD
                 <button type="button" class="btn-action btn-cp-green"
+=======
+                <button type="button" class="btn-action btn-admins"
+>>>>>>> origin/my-lms-contribution
                         onclick="openAdminModal('{{ item.college.id }}', '{{ item.college.name|escapejs }}')"
                         title="Provision college admins">
                   <i class="fa-solid fa-user-plus"></i> Admins
@@ -762,7 +797,11 @@
     </div>
     <div class="cp-modal-footer">
       <button type="button" class="btn-action" style="background: #e2e8f0; color: #334155;" onclick="closeFeatureModal()">Cancel</button>
+<<<<<<< HEAD
       <button type="button" class="btn-action btn-save-licensing" onclick="saveFeatureConfig()"><i class="fa-solid fa-save"></i> Save Licensing</button>
+=======
+      <button type="button" class="btn-action btn-features" onclick="saveFeatureConfig()"><i class="fa-solid fa-save"></i> Save Licensing</button>
+>>>>>>> origin/my-lms-contribution
     </div>
   </div>
 </div>

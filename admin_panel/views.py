@@ -23,6 +23,8 @@ from collections import defaultdict
 from practicetest.models import PracticeTest, PracticeQuestion, PracticeResult, ScheduledPracticeTest
 from exam.models import Exam, ExamQuestion, ExamResult, ScheduledExam
 from pre_assessment.models import PreAssessmentExam
+from assessments.models import InterviewAssignment
+from college.permissions import get_user_college
 from college.forms import CollegeForm
 from college.models import College,Course,Section
 from material.models import Domain,SubDomain,Module
@@ -243,6 +245,7 @@ def _build_admin_dashboard_stats(request=None):
 @login_required
 @user_passes_test(is_admin)
 def admin_dashboard_page(request):
+<<<<<<< HEAD
     from admin_panel.tracker_service import build_admin_tracker_data
 
     stats = _build_admin_dashboard_stats(request)
@@ -253,6 +256,9 @@ def admin_dashboard_page(request):
         end_date=request.GET.get('end_date'),
         college_id=request.GET.get('college_id'),
     )
+=======
+    stats = _build_admin_dashboard_stats(request)
+>>>>>>> origin/my-lms-contribution
 
     return render(request, 'admin_dashboard.html', {
         'stats': stats,
@@ -373,8 +379,207 @@ def admin_trainer_view_page(request):
 def admin_assessment_page(request):
     return render(request, 'admin_assessment.html')
 
+
+def _admin_assessment_college(request):
+    if request.user.role in ('college_admin', 'faculty'):
+        return get_user_college(request.user)
+    college_id = request.GET.get('college') or request.POST.get('college')
+    if college_id:
+        return College.objects.filter(pk=college_id, is_active=True).first()
+    return None
+
+
+def _admin_assessment_assignment_queryset(request):
+    college = _admin_assessment_college(request)
+    if college:
+        return InterviewAssignment.objects.filter(college=college)
+    if request.user.role == 'admin':
+        return InterviewAssignment.objects.all()
+    return InterviewAssignment.objects.none()
+
+
+def _admin_assessment_students(college):
+    if not college:
+        return []
+    from django.contrib.auth import get_user_model
+    users = get_user_model().objects.filter(
+        role='student',
+        is_active=True,
+        studentprofile__college=college,
+        studentprofile__is_current=True,
+    ).distinct().order_by('first_name', 'last_name', 'email')
+    return [
+        {
+            'id': str(user.pk),
+            'name': user.get_full_name() or user.email,
+            'email': user.email,
+        }
+        for user in users
+    ]
+
+
 @login_required
 @user_passes_test(is_admin)
+<<<<<<< HEAD
+=======
+@require_http_methods(["GET", "POST"])
+def admin_ai_interviews_api(request):
+    if request.method == 'GET':
+        college = _admin_assessment_college(request)
+        qs = _admin_assessment_assignment_queryset(request).select_related(
+            'college'
+        ).prefetch_related('students').order_by('-created_at')
+        assignments = []
+        for assignment in qs:
+            assignments.append({
+                'id': assignment.pk,
+                'title': assignment.title,
+                'role': assignment.role,
+                'job_description': assignment.job_description,
+                'question_limit': assignment.question_limit,
+                'is_active': assignment.is_active,
+                'college_id': str(assignment.college_id) if assignment.college_id else '',
+                'college_name': assignment.college.name if assignment.college else '',
+                'student_ids': [str(user.pk) for user in assignment.students.all()],
+                'student_count': assignment.students.count(),
+                'session_count': assignment.sessions.count(),
+                'monitor_url': f"/prepwise/manage/interviews/{assignment.pk}/monitor/",
+                'edit_url': f"/prepwise/manage/interviews/{assignment.pk}/edit/",
+                'delete_url': f"/prepwise/manage/interviews/{assignment.pk}/delete/",
+            })
+        colleges = College.objects.filter(is_active=True).order_by('name')
+        if request.user.role in ('college_admin', 'faculty'):
+            user_college = get_user_college(request.user)
+            colleges = College.objects.filter(pk=user_college.pk) if user_college else College.objects.none()
+        return JsonResponse({
+            'assignments': assignments,
+            'colleges': [{'id': str(item.pk), 'name': item.name} for item in colleges],
+            'students': _admin_assessment_students(college or (colleges.first() if request.user.role == 'admin' else None)),
+        })
+
+    data = request.POST
+    if request.content_type and 'application/json' in request.content_type:
+        data = json.loads(request.body or '{}')
+    title = str(data.get('title', '')).strip()
+    role_name = str(data.get('role', '')).strip()
+    job_description = str(data.get('job_description', '')).strip()
+    college_id = str(data.get('college_id', '')).strip()
+    try:
+        question_limit = int(data.get('question_limit', 6))
+    except (TypeError, ValueError):
+        question_limit = 0
+    if not title or len(title) > 160:
+        return JsonResponse({'status': 'error', 'message': 'Enter an interview title.'}, status=400)
+    if not role_name or len(role_name) > 160:
+        return JsonResponse({'status': 'error', 'message': 'Enter a role title.'}, status=400)
+    if not job_description or len(job_description) > 12000:
+        return JsonResponse({'status': 'error', 'message': 'Enter a job description of 1–12,000 characters.'}, status=400)
+    if not 1 <= question_limit <= 20:
+        return JsonResponse({'status': 'error', 'message': 'Choose between 1 and 20 questions.'}, status=400)
+
+    college = None
+    if request.user.role in ('college_admin', 'faculty'):
+        college = get_user_college(request.user)
+    elif college_id:
+        college = College.objects.filter(pk=college_id, is_active=True).first()
+    if not college:
+        return JsonResponse({'status': 'error', 'message': 'Select a college.'}, status=400)
+
+    assignment = InterviewAssignment.objects.create(
+        college=college,
+        title=title,
+        role=role_name,
+        job_description=job_description,
+        question_limit=question_limit,
+        is_active=True,
+    )
+    raw_student_ids = data.get('student_ids', [])
+    if isinstance(raw_student_ids, str):
+        raw_student_ids = [item.strip() for item in raw_student_ids.split(',') if item.strip()]
+    from django.contrib.auth import get_user_model
+    students = get_user_model().objects.filter(
+        pk__in=raw_student_ids,
+        role='student',
+        is_active=True,
+        studentprofile__college=college,
+        studentprofile__is_current=True,
+    ).distinct()
+    assignment.students.set(students)
+    return JsonResponse({
+        'status': 'success',
+        'message': f'"{assignment.title}" was created with {students.count()} student(s).',
+        'assignment': {
+            'id': assignment.pk,
+            'title': assignment.title,
+            'monitor_url': f"/prepwise/manage/interviews/{assignment.pk}/monitor/",
+        },
+    })
+
+
+@login_required
+@user_passes_test(is_admin)
+@require_http_methods(["GET", "POST", "DELETE"])
+def admin_ai_interview_detail_api(request, assignment_id):
+    college = _admin_assessment_college(request)
+    qs = _admin_assessment_assignment_queryset(request)
+    assignment = qs.filter(pk=assignment_id).first()
+    if not assignment:
+        return JsonResponse({'status': 'error', 'message': 'Interview assignment not found.'}, status=404)
+
+    if request.method == 'DELETE':
+        title = assignment.title
+        session_count = assignment.sessions.count()
+        assignment.sessions.update(assignment_title_snapshot=title)
+        assignment.delete()
+        return JsonResponse({
+            'status': 'success',
+            'message': f'"{title}" was deleted. {session_count} interview session(s) were kept.',
+        })
+
+    data = request.POST
+    if request.content_type and 'application/json' in request.content_type:
+        data = json.loads(request.body or '{}')
+    title = str(data.get('title', assignment.title)).strip()
+    role_name = str(data.get('role', assignment.role)).strip()
+    job_description = str(data.get('job_description', assignment.job_description)).strip()
+    try:
+        question_limit = int(data.get('question_limit', assignment.question_limit))
+    except (TypeError, ValueError):
+        question_limit = 0
+    if not title or len(title) > 160:
+        return JsonResponse({'status': 'error', 'message': 'Enter an interview title.'}, status=400)
+    if not role_name or len(role_name) > 160:
+        return JsonResponse({'status': 'error', 'message': 'Enter a role title.'}, status=400)
+    if not job_description or len(job_description) > 12000:
+        return JsonResponse({'status': 'error', 'message': 'Enter a job description of 1–12,000 characters.'}, status=400)
+    if not 1 <= question_limit <= 20:
+        return JsonResponse({'status': 'error', 'message': 'Choose between 1 and 20 questions.'}, status=400)
+
+    assignment.title = title
+    assignment.role = role_name
+    assignment.job_description = job_description
+    assignment.question_limit = question_limit
+    if 'is_active' in data:
+        assignment.is_active = data.get('is_active') in (True, 'true', 'True', 1, '1')
+    assignment.save(update_fields=['title', 'role', 'job_description', 'question_limit', 'is_active'])
+    if 'student_ids' in data:
+        raw_student_ids = data.get('student_ids') or []
+        if isinstance(raw_student_ids, str):
+            raw_student_ids = [item.strip() for item in raw_student_ids.split(',') if item.strip()]
+        from django.contrib.auth import get_user_model
+        students = get_user_model().objects.filter(
+            pk__in=raw_student_ids,
+            role='student',
+            is_active=True,
+            studentprofile__college=assignment.college,
+            studentprofile__is_current=True,
+        ).distinct()
+        assignment.students.set(students)
+    return JsonResponse({'status': 'success', 'message': f'"{assignment.title}" was updated.'})
+
+@login_required
+@user_passes_test(is_admin)
+>>>>>>> origin/my-lms-contribution
 @feature_required('enable_practice_tests', 'Practice Tests')
 def admin_question_bank_page(request):
     return render(request, 'admin_practice_test.html')
@@ -835,7 +1040,11 @@ def admin_perf_results(request):
         sched = sched.values_list("practice_test_id", flat=True)
 
         if test_id and test_id.strip() and test_id.strip() not in ("all", "undefined", "null"):
+<<<<<<< HEAD
             sched = [t.strip() for t in test_id.split(",") if t.strip()]
+=======
+            sched = [test_id.strip()]
+>>>>>>> origin/my-lms-contribution
 
         test_ids = list(set(sched))
         if not test_ids:
@@ -1010,7 +1219,11 @@ def admin_perf_results(request):
         sched = sched.values_list("exam_id", flat=True)
 
         if test_id and test_id.strip() and test_id.strip() not in ("all", "undefined", "null"):
+<<<<<<< HEAD
             sched = [t.strip() for t in test_id.split(",") if t.strip()]
+=======
+            sched = [test_id.strip()]
+>>>>>>> origin/my-lms-contribution
 
         test_ids = list(set(sched))
         if not test_ids:
@@ -1517,6 +1730,7 @@ def admin_perf_compare_download(request):
 
 def is_admin_or_tpo(user):
     return user.is_authenticated and user.role in ('admin', 'college_admin', 'tpo', 'faculty')
+<<<<<<< HEAD
 
 
 def _parse_code_answer(ans_str):
@@ -1725,6 +1939,8 @@ def _build_perf_result_detail_data(ttype, result_id, prefetched_result=None, que
         })
 
     return response_data
+=======
+>>>>>>> origin/my-lms-contribution
 
 
 @login_required
@@ -1757,6 +1973,22 @@ def admin_perf_result_detail(request):
             # Fetch exam questions to map the text
             exam_questions = list(ExamQuestion.objects.filter(exam=exam_obj)) if exam_obj else []
             question_map = {str(q.id): q for q in exam_questions}
+            interview_by_question = {}
+            if result.scheduled_exam_id and result.student_id:
+                from assessments.models import InterviewSession
+
+                sessions = (
+                    InterviewSession.objects.filter(
+                        user=result.student.user,
+                        scheduled_exam_id=result.scheduled_exam_id,
+                        exam_question__in=exam_questions,
+                        completed_at__isnull=False,
+                    )
+                    .prefetch_related("messages")
+                    .order_by("-completed_at", "-pk")
+                )
+                for session in sessions:
+                    interview_by_question.setdefault(session.exam_question_id, session)
             
             breakdown_map = {}
             for item in (result.question_wise_breakdown or []):
@@ -1776,6 +2008,18 @@ def admin_perf_result_detail(request):
 
                 if item is not None:
                     ans_str = item.get("student_answer") or item.get("answer") or ""
+                    interview = interview_by_question.get(q.pk) if q else None
+                    interview_answers = (
+                        "\n\n".join(
+                            message.content
+                            for message in interview.messages.all()
+                            if message.speaker == "candidate"
+                        )
+                        if interview
+                        else ""
+                    )
+                    if interview_answers:
+                        ans_str = interview_answers
                     parsed_code = None
                     if ans_str:
                         try:
@@ -1795,13 +2039,71 @@ def admin_perf_result_detail(request):
                         "type": item.get("type") or (q.type if q else "N/A"),
                         "student_answer": ans_str,
                         "parsed_code": parsed_code,
-                        "correct_answer": item.get("correct_answer") or (q.correct_answer if q else "N/A"),
+                        "correct_answer": (
+                            item.get("correct_answer")
+                            or (
+                                q.voice_response_rubric
+                                if q and q.type == "VOICE"
+                                else q.correct_answer
+                                if q and q.type in {"MCQ", "TF"}
+                                else "—"
+                            )
+                        ),
                         "correct": item.get("correct", False),
                         "marks_awarded": item.get("marks_awarded", 0),
                         "verdict": item.get("verdict") or ("Accepted" if item.get("correct") else "Wrong Answer"),
                         "passed": item.get("passed", 0),
                         "total": item.get("total", 0),
                         "test_results": item.get("test_results") or [],
+                        "voice_response_score": item.get("voice_response_score"),
+                        "voice_response_human_rating": item.get(
+                            "voice_response_human_rating"
+                        ),
+                        "voice_response_stt_accuracy_score": item.get(
+                            "voice_response_stt_accuracy_score"
+                        ),
+                        "voice_response_stt_accuracy_status": item.get(
+                            "voice_response_stt_accuracy_status", ""
+                        ),
+                        "voice_response_stt_accuracy_rationale": item.get(
+                            "voice_response_stt_accuracy_rationale", ""
+                        ),
+                        "voice_response_combined_decision": item.get(
+                            "voice_response_combined_decision", ""
+                        ),
+                        "voice_response_combined_decision_rationale": item.get(
+                            "voice_response_combined_decision_rationale", ""
+                        ),
+                        "voice_response_feedback": item.get("voice_response_feedback", ""),
+                        "voice_response_rationale": item.get("voice_response_rationale", ""),
+                        "voice_response_criteria": item.get("voice_response_criteria", []),
+                        "voice_response_competency_profile": item.get(
+                            "voice_response_competency_profile", []
+                        ),
+                        "voice_response_competency_profile_note": item.get(
+                            "voice_response_competency_profile_note", ""
+                        ),
+                        "voice_response_matched_points": item.get("voice_response_matched_points", []),
+                        "voice_response_missing_points": item.get("voice_response_missing_points", []),
+                        "voice_response_evaluation_status": (
+                            item.get("voice_response_evaluation_status")
+                            or ("legacy_length_only" if q and q.type == "VOICE" else "")
+                        ),
+                        "interview_score": (
+                            interview.evaluation_score
+                            if interview
+                            else item.get("interview_score")
+                        ),
+                        "interview_evaluation": (
+                            interview.evaluation
+                            if interview
+                            else item.get("interview_evaluation")
+                        ),
+                        "interview_feedback": (
+                            interview.feedback
+                            if interview
+                            else item.get("interview_feedback", "")
+                        ),
                     })
                 else:
                     # Fallback for historical results where only some questions were captured in breakdown JSON
@@ -1818,6 +2120,8 @@ def admin_perf_result_detail(request):
                         "passed": 0,
                         "total": 0,
                         "test_results": [],
+                        "voice_response_evaluation_status": "",
+                        "interview_evaluation": None,
                     })
 
             # Append any leftover breakdown items (e.g. dynamic questions)
@@ -1853,6 +2157,40 @@ def admin_perf_result_detail(request):
                             "passed": item.get("passed", 0),
                             "total": item.get("total", 0),
                             "test_results": item.get("test_results") or [],
+                            "voice_response_score": item.get("voice_response_score"),
+                            "voice_response_human_rating": item.get(
+                                "voice_response_human_rating"
+                            ),
+                            "voice_response_stt_accuracy_score": item.get(
+                                "voice_response_stt_accuracy_score"
+                            ),
+                            "voice_response_stt_accuracy_status": item.get(
+                                "voice_response_stt_accuracy_status", ""
+                            ),
+                            "voice_response_stt_accuracy_rationale": item.get(
+                                "voice_response_stt_accuracy_rationale", ""
+                            ),
+                            "voice_response_combined_decision": item.get(
+                                "voice_response_combined_decision", ""
+                            ),
+                            "voice_response_combined_decision_rationale": item.get(
+                                "voice_response_combined_decision_rationale", ""
+                            ),
+                            "voice_response_feedback": item.get("voice_response_feedback", ""),
+                            "voice_response_rationale": item.get("voice_response_rationale", ""),
+                            "voice_response_criteria": item.get("voice_response_criteria", []),
+                            "voice_response_competency_profile": item.get(
+                                "voice_response_competency_profile", []
+                            ),
+                            "voice_response_competency_profile_note": item.get(
+                                "voice_response_competency_profile_note", ""
+                            ),
+                            "voice_response_matched_points": item.get("voice_response_matched_points", []),
+                            "voice_response_missing_points": item.get("voice_response_missing_points", []),
+                            "voice_response_evaluation_status": item.get("voice_response_evaluation_status", ""),
+                            "interview_score": item.get("interview_score"),
+                            "interview_evaluation": item.get("interview_evaluation"),
+                            "interview_feedback": item.get("interview_feedback", ""),
                         })
 
         elif ttype == "practice":

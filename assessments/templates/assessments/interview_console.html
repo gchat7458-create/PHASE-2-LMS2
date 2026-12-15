@@ -1,0 +1,73 @@
+{% extends "assessments/base.html" %}
+{% block title %}Programme management · Prepwise{% endblock %}
+{% block prepwise_content %}
+<main class="prepwise-dashboard">
+  <section class="console-page-heading">
+    <div>
+      <a class="back-link" href="{% url 'assessments:home' %}">← Dashboard</a>
+      <p class="eyebrow">INTERVIEW MANAGEMENT</p>
+      <h1>Interview management</h1>
+      <p class="muted">{% if college %}Manage AI interview assignments for {{ college.name }}.{% elif selected_college_id == "unassigned" %}These older interview assignments need a college assigned before students can access them.{% else %}Create and manage AI interview assignments across your college workspaces.{% endif %}</p>
+    </div>
+    <div class="dashboard-hero-actions">
+      <a class="button primary" href="{% url 'assessments:interview_assignment_new' %}{% if selected_college_id and selected_college_id != 'unassigned' %}?college={{ selected_college_id }}{% endif %}">＋ New interview</a>
+    </div>
+  </section>
+
+  {% if show_college_filter %}
+    <form method="get" class="dashboard-filter">
+      <div>
+        <label for="console-college">College workspace</label>
+        <p class="field-help">Filter programmes by college. College administrators only see their own workspace.</p>
+      </div>
+      <div class="dashboard-filter-controls">
+        <select id="console-college" name="college">
+          <option value="" {% if not selected_college_id %}selected{% endif %}>All colleges</option>
+          <option value="unassigned" {% if selected_college_id == "unassigned" %}selected{% endif %}>Unassigned legacy records</option>
+          {% for item in colleges %}
+            <option value="{{ item.pk }}" {% if selected_college_id == item.pk|stringformat:"s" %}selected{% endif %}>{{ item.name }}</option>
+          {% endfor %}
+        </select>
+        <button class="button secondary" type="submit">Apply filter</button>
+      </div>
+    </form>
+  {% else %}
+    <div class="dashboard-tenant-label"><span>COLLEGE WORKSPACE</span><strong>{{ college.name }}</strong></div>
+  {% endif %}
+
+  <section class="section console-section management-section">
+    <div class="section-heading">
+      <div><p class="eyebrow">INTERVIEW PRACTICE</p><h2>Interview assignments</h2></div>
+      <span class="count">{{ assignment_count }} total</span>
+    </div>
+    <div class="panel console-table-wrap">
+      <table class="console-table management-table">
+        <thead>
+          <tr>{% if is_global_admin %}<th>College</th>{% endif %}<th>Assignment</th><th>Students</th><th>Progress</th><th>Status</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for assignment in assignments %}
+            <tr>
+              {% if is_global_admin %}<td>{{ assignment.college.name|default:"Needs college" }}</td>{% endif %}
+              <td><strong>{{ assignment.title }}</strong><small>{{ assignment.role }} · {{ assignment.question_limit }} questions</small></td>
+              <td>{{ assignment.student_count }}</td>
+              <td>{{ assignment.completed_count }}/{{ assignment.interview_count }} completed</td>
+              <td><span class="console-state {% if assignment.is_active %}console-state-active{% else %}console-state-inactive{% endif %}">{% if assignment.is_active %}Active{% else %}Paused{% endif %}</span></td>
+              <td>
+                <div class="management-actions">
+                  <a class="button primary" href="{% url 'assessments:interview_live_monitor' assignment.pk %}">Live monitor</a>
+                  <a class="button secondary" href="{% url 'assessments:interview_assignment_edit' assignment.pk %}">Edit</a>
+                  <a class="text-link delete-assignment-link" href="{% url 'assessments:interview_assignment_delete' assignment.pk %}">Delete assignment</a>
+                </div>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td class="console-empty" colspan="{% if is_global_admin %}6{% else %}5{% endif %}">No interview assignments here yet. Create one to invite a college’s students to a tailored AI interview.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+</main>
+{% endblock %}

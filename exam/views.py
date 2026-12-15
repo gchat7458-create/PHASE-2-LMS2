@@ -4,6 +4,7 @@ from django.contrib.auth.decorators import login_required, user_passes_test
 from django.http import JsonResponse, HttpResponse
 from django.views.decorators.http import require_POST, require_http_methods, require_GET
 from django.views.decorators.csrf import csrf_exempt
+<<<<<<< HEAD
 <<<<<<< Updated upstream
 from django.views.decorators.cache import never_cache
 from .models import Exam, ExamQuestion, ScheduledExam, ExamResult
@@ -11,6 +12,10 @@ from .models import Exam, ExamQuestion, ScheduledExam, ExamResult
 from django.db.models import Q
 from .models import Exam, ExamQuestion, ScheduledExam, ExamResult, AIQuestionBank
 >>>>>>> Stashed changes
+=======
+from django.db.models import Q
+from .models import Exam, ExamQuestion, ScheduledExam, ExamResult, AIQuestionBank
+>>>>>>> origin/my-lms-contribution
 from .forms import ExamForm, ExamQuestionForm, ScheduleExamForm
 from .device_detector import parse_device_info, is_mobile_phone_request
 import json
@@ -701,6 +706,11 @@ def get_exam_questions(request, pk):
                 'expected_output': q.expected_output,
                 'expected_keywords': q.expected_keywords,
                 'min_characters': q.min_characters,
+                'ai_interview_role': q.ai_interview_role,
+                'ai_interview_job_description': q.ai_interview_job_description,
+                'ai_interview_question_limit': q.ai_interview_question_limit,
+                'voice_response_language': q.voice_response_language,
+                'voice_response_rubric': q.voice_response_rubric,
                 'image_url': q.image.url if q.image else None,
             })
         return JsonResponse({'status': 'success', 'questions': q_list})
@@ -727,6 +737,29 @@ def add_question(request, exam_id):
         form = ExamQuestionForm(data)
     if form.is_valid():
         q = form.save(commit=False)
+<<<<<<< HEAD
+=======
+        if q.type == 'AI_INTERVIEW':
+            q.ai_interview_role = str(
+                request.POST.get("ai_interview_role", "")
+                if request.content_type.startswith('multipart/form-data')
+                else data.get("ai_interview_role", "")
+            ).strip()
+            q.ai_interview_job_description = str(
+                request.POST.get("ai_interview_job_description", "")
+                if request.content_type.startswith('multipart/form-data')
+                else data.get("ai_interview_job_description", "")
+            ).strip()
+            raw_limit = (
+                request.POST.get("ai_interview_question_limit")
+                if request.content_type.startswith('multipart/form-data')
+                else data.get("ai_interview_question_limit")
+            )
+            try:
+                q.ai_interview_question_limit = int(raw_limit)
+            except (TypeError, ValueError):
+                q.ai_interview_question_limit = None
+>>>>>>> origin/my-lms-contribution
         if q.type == 'Code' and request.user.role != 'admin':
             from college.permissions import get_user_college
             from college.models import CollegeFeatureAccess
@@ -762,6 +795,29 @@ def update_question(request, exam_id, question_id):
         form = ExamQuestionForm(data, instance=question)
     if form.is_valid():
         q = form.save(commit=False)
+<<<<<<< HEAD
+=======
+        if q.type == 'AI_INTERVIEW':
+            q.ai_interview_role = str(
+                request.POST.get("ai_interview_role", "")
+                if request.content_type.startswith('multipart/form-data')
+                else data.get("ai_interview_role", "")
+            ).strip()
+            q.ai_interview_job_description = str(
+                request.POST.get("ai_interview_job_description", "")
+                if request.content_type.startswith('multipart/form-data')
+                else data.get("ai_interview_job_description", "")
+            ).strip()
+            raw_limit = (
+                request.POST.get("ai_interview_question_limit")
+                if request.content_type.startswith('multipart/form-data')
+                else data.get("ai_interview_question_limit")
+            )
+            try:
+                q.ai_interview_question_limit = int(raw_limit)
+            except (TypeError, ValueError):
+                q.ai_interview_question_limit = None
+>>>>>>> origin/my-lms-contribution
         if q.type == 'Code' and request.user.role != 'admin':
             from college.permissions import get_user_college
             from college.models import CollegeFeatureAccess
@@ -1653,6 +1709,10 @@ def admin_download_exam_paper(request, pk):
             elif q.type == "DESC":
                 if q.min_characters:
                     doc.add_paragraph(f"Min Characters: {q.min_characters}")
+            elif q.type == "VOICE":
+                doc.add_paragraph(f"Voice response language: {q.get_voice_response_language_display()}")
+                if q.min_characters:
+                    doc.add_paragraph(f"Minimum transcript characters: {q.min_characters}")
 
             doc.add_paragraph("")  # spacer
 
@@ -1687,6 +1747,10 @@ def admin_download_exam_paper(request, pk):
         elif q.type == "DESC":
             if q.min_characters:
                 buf.write(f"  Min Characters: {q.min_characters}\n")
+        elif q.type == "VOICE":
+            buf.write(f"  Voice response language: {q.get_voice_response_language_display()}\n")
+            if q.min_characters:
+                buf.write(f"  Minimum transcript characters: {q.min_characters}\n")
         buf.write("\n")
     resp = HttpResponse(buf.getvalue(), content_type="text/plain; charset=utf-8")
     resp["Content-Disposition"] = f'attachment; filename="{_normalize_str(exam.title) or "exam"}_paper.txt"'
@@ -1700,7 +1764,7 @@ def admin_bulk_upload_questions(request, exam_id):
     """
     Bulk create questions from CSV, XLSX, or DOCX.
     Expected columns (case-insensitive; extra columns ignored):
-      - type [MCQ|TF|Code|DESC]
+      - type [MCQ|TF|Code|DESC|VOICE]
       - question_text
       - marks
       - negative_mark (optional)
@@ -1709,7 +1773,9 @@ def admin_bulk_upload_questions(request, exam_id):
       - input_example, expected_output               [Code]
       - test_cases (JSON list of {input,output} or tc_inputN/tc_outputN pairs)
       - expected_keywords (JSON array or pipe/comma) [DESC]
-      - min_characters                               [DESC]
+      - min_characters                               [DESC|VOICE]
+      - voice_response_language                      [VOICE; optional, default en-IN]
+      - voice_response_rubric                        [VOICE; required]
       - opt1..opt6 (optional alternative to 'options') [MCQ]
       - tc_input1, tc_output1, tc_input2, tc_output2 ... (up to 10 pairs)
     """
@@ -1791,8 +1857,8 @@ def admin_bulk_upload_questions(request, exam_id):
 
             try:
                 qtype = _normalize_str(g(row, "type")).upper()
-                if qtype not in {"MCQ", "TF", "CODE", "DESC"}:
-                    raise ValueError("Invalid type. Use MCQ/TF/Code/DESC.")
+                if qtype not in {"MCQ", "TF", "CODE", "DESC", "VOICE"}:
+                    raise ValueError("Invalid type. Use MCQ/TF/Code/DESC/VOICE.")
 
                 question_text = g(row, "question_text")
                 if not question_text:
@@ -1808,6 +1874,8 @@ def admin_bulk_upload_questions(request, exam_id):
                 test_cases = None
                 expected_keywords = None
                 min_characters = None
+                voice_response_language = "en-IN"
+                voice_response_rubric = ""
 
                 if qtype == "MCQ":
                     # gather options from 'options' or opt1..opt6
@@ -1849,7 +1917,28 @@ def admin_bulk_upload_questions(request, exam_id):
                     mc = g(row, "min_characters")
                     min_characters = int(float(mc)) if mc else None
 
+<<<<<<< HEAD
                 question = ExamQuestion(
+=======
+                elif qtype == "VOICE":
+                    mc = g(row, "min_characters")
+                    min_characters = int(float(mc)) if mc else None
+                    if min_characters is None or min_characters < 1:
+                        raise ValueError("VOICE requires min_characters of at least 1.")
+                    voice_response_rubric = _normalize_str(
+                        g(row, "voice_response_rubric")
+                    )
+                    if not voice_response_rubric:
+                        raise ValueError("VOICE requires voice_response_rubric grading criteria.")
+                    voice_response_language = _normalize_str(
+                        g(row, "voice_response_language") or "en-IN"
+                    )
+                    if voice_response_language not in dict(ExamQuestion.VOICE_RESPONSE_LANGUAGES):
+                        raise ValueError("Unsupported voice_response_language.")
+                    negative_mark = 0
+
+                bulk.append(ExamQuestion(
+>>>>>>> origin/my-lms-contribution
                     exam=exam,
                     question_text=question_text,
                     type="Code" if qtype == "CODE" else qtype,
@@ -1862,8 +1951,15 @@ def admin_bulk_upload_questions(request, exam_id):
                     test_cases=test_cases or None,
                     expected_keywords=expected_keywords or None,
                     min_characters=min_characters,
+<<<<<<< HEAD
                 )
                 question.full_clean()
+=======
+                    voice_response_language=voice_response_language,
+                    voice_response_rubric=voice_response_rubric,
+                ))
+                created += 1
+>>>>>>> origin/my-lms-contribution
 
             except Exception as e:
                 error_count += 1
@@ -2085,6 +2181,69 @@ LIVE_MONITOR_STATUSES = {"not_started", "active", "in_progress", "suspicious"}
 FINAL_SUBMISSION_STATUSES = {"submitted", "accidental_submit", "retaken", "time_expired"}
 
 
+def _completed_exam_interview(student, scheduled_exam, question):
+    if not student or not scheduled_exam:
+        return None
+    from assessments.models import InterviewSession
+
+    return (
+        InterviewSession.objects.filter(
+            user=student.user,
+            scheduled_exam=scheduled_exam,
+            exam_question=question,
+            completed_at__isnull=False,
+        )
+        .order_by("-completed_at")
+        .first()
+    )
+
+
+def _exam_interview_transcript(interview):
+    if not interview:
+        return ""
+    return "\n\n".join(
+        interview.messages.filter(speaker="candidate")
+        .order_by("created_at", "pk")
+        .values_list("content", flat=True)
+    )
+
+
+def _evaluate_exam_voice_response(question, transcript):
+    cleaned_transcript = str(transcript or "").strip()
+    if not (question.voice_response_rubric or "").strip():
+        return {
+            "score": 0,
+            "human_answer_rating": None,
+            "stt_accuracy_score": None,
+            "stt_accuracy_status": "unavailable_audio_not_saved",
+            "combined_decision": "skipped_stt_unavailable",
+            "feedback": "Instructor grading criteria are missing; this response needs manual review.",
+            "rationale": "No rubric was configured, so the response was not AI-evaluated.",
+            "stt_accuracy_rationale": (
+                "STT accuracy cannot be measured because the LMS receives only the "
+                "transcript, not the original audio or a verified reference transcript."
+            ),
+            "combined_decision_rationale": (
+                "Combined pass/fail routing was skipped because STT accuracy cannot be measured."
+            ),
+            "criteria": [],
+            "matched_points": [],
+            "missing_points": [],
+            "status": "needs_rubric",
+        }
+
+    from assessments.services import evaluate_voice_response
+
+    evaluation = evaluate_voice_response(
+        question.question_text,
+        question.voice_response_rubric,
+        cleaned_transcript,
+        question.voice_response_language,
+    )
+    evaluation["status"] = "evaluated"
+    return evaluation
+
+
 def evaluate_and_finalize_scheduled_exam_result(result, answers_override=None, submission_mode_val=None):
     """
     Evaluates in-progress answers and finalizes an ExamResult to 'submitted' or 'accidental_submit'.
@@ -2132,6 +2291,35 @@ def evaluate_and_finalize_scheduled_exam_result(result, answers_override=None, s
 
     for q in exam_questions:
         q_id_str = str(q.id)
+        if q.type == "AI_INTERVIEW":
+            interview = _completed_exam_interview(
+                result.student,
+                result.scheduled_exam,
+                q,
+            )
+            total += q.marks
+            marks_awarded = 0
+            student_answer = None
+            if interview:
+                score = max(0, min(interview.evaluation_score or 0, 100))
+                marks_awarded = round(float(q.marks) * score / 100, 2)
+                student_answer = _exam_interview_transcript(interview) or (
+                    f"Completed (AI score: {score}/100)"
+                )
+                attempted += 1
+                obtained += marks_awarded
+            breakdown.append({
+                "question_id": q_id_str,
+                "type": q.type,
+                "student_answer": student_answer,
+                "correct_answer": None,
+                "correct": False,
+                "marks_awarded": marks_awarded,
+                "interview_score": interview.evaluation_score if interview else None,
+                "interview_evaluation": interview.evaluation if interview else None,
+                "interview_feedback": interview.feedback if interview else "",
+            })
+            continue
         if q_id_str not in answers_map or answers_map[q_id_str] is None or str(answers_map[q_id_str]).strip() == "":
             total += q.marks
             breakdown.append({
@@ -2267,6 +2455,48 @@ def evaluate_and_finalize_scheduled_exam_result(result, answers_override=None, s
                 "correct_answer": None,
                 "correct": False,
                 "marks_awarded": marks_awarded
+            })
+        elif q.type == "VOICE":
+            voice_evaluation = _evaluate_exam_voice_response(q, student_ans)
+            marks_awarded = round(float(q.marks) * voice_evaluation["score"] / 100, 2)
+            breakdown.append({
+                "question_id": q_id_str,
+                "type": q.type,
+                "student_answer": student_ans,
+                "correct_answer": None,
+                "correct": False,
+                "marks_awarded": marks_awarded,
+                "voice_response_score": voice_evaluation["score"],
+                "voice_response_human_rating": voice_evaluation.get(
+                    "human_answer_rating"
+                ),
+                "voice_response_stt_accuracy_score": voice_evaluation.get(
+                    "stt_accuracy_score"
+                ),
+                "voice_response_stt_accuracy_status": voice_evaluation.get(
+                    "stt_accuracy_status"
+                ),
+                "voice_response_stt_accuracy_rationale": voice_evaluation.get(
+                    "stt_accuracy_rationale"
+                ),
+                "voice_response_combined_decision": voice_evaluation.get(
+                    "combined_decision"
+                ),
+                "voice_response_combined_decision_rationale": voice_evaluation.get(
+                    "combined_decision_rationale"
+                ),
+                "voice_response_feedback": voice_evaluation["feedback"],
+                "voice_response_rationale": voice_evaluation["rationale"],
+                "voice_response_criteria": voice_evaluation["criteria"],
+                "voice_response_competency_profile": voice_evaluation.get(
+                    "competency_profile", []
+                ),
+                "voice_response_competency_profile_note": voice_evaluation.get(
+                    "competency_profile_note", ""
+                ),
+                "voice_response_matched_points": voice_evaluation["matched_points"],
+                "voice_response_missing_points": voice_evaluation["missing_points"],
+                "voice_response_evaluation_status": voice_evaluation["status"],
             })
 
         obtained += marks_awarded
@@ -2405,17 +2635,13 @@ def student_get_exam(request):
     logger.info(f"Matching exams for student {student.usn}: {len(exams)}")
 
     exam_data = []
-    seen_exam_ids = set()
     for e in exams:
-        if e.exam.id in seen_exam_ids:
-            continue
-
         start_local = timezone.localtime(e.start_datetime) if e.start_datetime else None
         end_local = timezone.localtime(e.end_datetime) if e.end_datetime else None
-        # Check latest submission status for this exam.
+        # Attempts belong to a schedule, not to the exam template.
         latest_submission = (
             ExamResult.objects
-            .filter(student=student, exam=e.exam)
+            .filter(student=student, scheduled_exam=e)
             .order_by("-submitted_at")
             .first()
         )
@@ -2425,8 +2651,6 @@ def student_get_exam(request):
         )
         if already_attempted:
             continue
-
-        seen_exam_ids.add(e.exam.id)
 
         pool_count = ExamQuestion.objects.filter(exam=e.exam).count()
         target_count = getattr(e, "random_question_count", None) or getattr(e.exam, "questions_to_display", 0)
@@ -2472,6 +2696,7 @@ def student_get_exam_questions(request, scheduled_exam_id):
         end_str = end_local.strftime("%d-%m-%Y %I:%M %p") if end_local else ""
         return JsonResponse({"error": f"Exam time is over. The scheduled window closed on {end_str}."}, status=403)
 
+<<<<<<< HEAD
     if not getattr(scheduled_exam, "allow_mobile", False) and is_mobile_phone_request(request):
         return JsonResponse({
             "error": "This exam cannot be taken on a mobile phone. Please open it on a laptop or desktop.",
@@ -2479,9 +2704,12 @@ def student_get_exam_questions(request, scheduled_exam_id):
         }, status=403)
 
     # Check if there is already a completed latest submission for this exam (any schedule)
+=======
+    # A previous schedule for the same exam must not block this scheduled attempt.
+>>>>>>> origin/my-lms-contribution
     latest_exam_sub = (
         ExamResult.objects
-        .filter(student=student, exam=exam)
+        .filter(student=student, scheduled_exam=scheduled_exam)
         .order_by("-submitted_at")
         .first()
     )
@@ -2592,8 +2820,19 @@ def student_get_exam_questions(request, scheduled_exam_id):
             item["options"] = q.options or {}
         if q.type == "Code":
             item["input_example"] = q.input_example
-        if q.type == "DESC":
+        if q.type in {"DESC", "VOICE"}:
             item["min_characters"] = q.min_characters
+        if q.type == "VOICE":
+            item["voice_response_language"] = q.voice_response_language
+        if q.type == "AI_INTERVIEW":
+            item["ai_interview_role"] = q.ai_interview_role
+            item["ai_interview_job_description"] = q.ai_interview_job_description
+            item["ai_interview_question_limit"] = q.ai_interview_question_limit
+            interview = _completed_exam_interview(student, scheduled_exam, q)
+            item["ai_interview_completed"] = interview is not None
+            item["ai_interview_score"] = (
+                interview.evaluation_score if interview else None
+            )
 
         question_data.append(item)
 
@@ -2622,10 +2861,10 @@ def submit_exam(request, scheduled_exam_id):
         start_str = start_local.strftime("%d-%m-%Y %I:%M %p") if start_local else ""
         return JsonResponse({"error": f"Exam has not started yet. It will automatically activate on {start_str}."}, status=403)
 
-    # Check if there is already a completed latest submission for this exam (excluding the current attempt)
+    # Only a final submission for this schedule blocks another submission here.
     latest_exam_sub = (
         ExamResult.objects
-        .filter(student=student, exam=exam)
+        .filter(student=student, scheduled_exam=scheduled_exam)
         .order_by("-submitted_at")
         .first()
     )
@@ -2705,6 +2944,31 @@ def submit_exam(request, scheduled_exam_id):
 
     for q in exam_questions:
         q_id_str = str(q.id)
+        if q.type == "AI_INTERVIEW":
+            interview = _completed_exam_interview(student, scheduled_exam, q)
+            total += q.marks
+            marks_awarded = 0
+            student_answer = None
+            if interview:
+                score = max(0, min(interview.evaluation_score or 0, 100))
+                marks_awarded = round(float(q.marks) * score / 100, 2)
+                student_answer = _exam_interview_transcript(interview) or (
+                    f"Completed (AI score: {score}/100)"
+                )
+                attempted += 1
+                obtained += marks_awarded
+            breakdown.append({
+                "question_id": q_id_str,
+                "type": q.type,
+                "student_answer": student_answer,
+                "correct_answer": None,
+                "correct": False,
+                "marks_awarded": marks_awarded,
+                "interview_score": interview.evaluation_score if interview else None,
+                "interview_evaluation": interview.evaluation if interview else None,
+                "interview_feedback": interview.feedback if interview else "",
+            })
+            continue
         if q_id_str not in answers_map:
             total += q.marks
             breakdown.append({
@@ -2720,6 +2984,7 @@ def submit_exam(request, scheduled_exam_id):
         student_ans = answers_map[q_id_str]
         marks_awarded = 0
         is_correct = False
+        voice_evaluation = None
 
         if q.type in ["MCQ", "TF"]:
             if student_ans == q.correct_answer:
@@ -2823,24 +3088,81 @@ def submit_exam(request, scheduled_exam_id):
                     marks_awarded = 0
                     wrong += 1
         elif q.type == "DESC":
-            if q.min_characters and len(student_ans.strip()) >= q.min_characters:
-                marks_awarded = q.marks  # Manual review assumed
+            answer_length = len(str(student_ans or "").strip())
+            if q.min_characters and answer_length >= q.min_characters:
+                marks_awarded = q.marks
             else:
                 marks_awarded = 0
             # no correct/wrong increment
+        elif q.type == "VOICE":
+            from assessments.services import AIServiceError
+
+            try:
+                voice_evaluation = _evaluate_exam_voice_response(q, student_ans)
+            except AIServiceError as exc:
+                logger.warning(
+                    "Voice response evaluation failed for question %s: %s",
+                    q.pk,
+                    exc,
+                )
+                return JsonResponse(
+                    {
+                        "error": (
+                            f"Voice response evaluation failed: {exc} "
+                            "Your answers were not submitted."
+                        )
+                    },
+                    status=503,
+                )
+            marks_awarded = round(float(q.marks) * voice_evaluation["score"] / 100, 2)
 
         obtained += marks_awarded
         total += q.marks
         attempted += 1
 
-        breakdown.append({
+        breakdown_item = {
             "question_id": str(q.id),
             "type": q.type,
             "student_answer": student_ans,
             "correct_answer": q.correct_answer if q.type in ["MCQ", "TF"] else None,
             "correct": is_correct,
             "marks_awarded": marks_awarded
-        })
+        }
+        if voice_evaluation:
+            breakdown_item.update({
+                "voice_response_score": voice_evaluation["score"],
+                "voice_response_human_rating": voice_evaluation.get(
+                    "human_answer_rating"
+                ),
+                "voice_response_stt_accuracy_score": voice_evaluation.get(
+                    "stt_accuracy_score"
+                ),
+                "voice_response_stt_accuracy_status": voice_evaluation.get(
+                    "stt_accuracy_status"
+                ),
+                "voice_response_stt_accuracy_rationale": voice_evaluation.get(
+                    "stt_accuracy_rationale"
+                ),
+                "voice_response_combined_decision": voice_evaluation.get(
+                    "combined_decision"
+                ),
+                "voice_response_combined_decision_rationale": voice_evaluation.get(
+                    "combined_decision_rationale"
+                ),
+                "voice_response_feedback": voice_evaluation["feedback"],
+                "voice_response_rationale": voice_evaluation["rationale"],
+                "voice_response_criteria": voice_evaluation["criteria"],
+                "voice_response_competency_profile": voice_evaluation.get(
+                    "competency_profile", []
+                ),
+                "voice_response_competency_profile_note": voice_evaluation.get(
+                    "competency_profile_note", ""
+                ),
+                "voice_response_matched_points": voice_evaluation["matched_points"],
+                "voice_response_missing_points": voice_evaluation["missing_points"],
+                "voice_response_evaluation_status": voice_evaluation["status"],
+            })
+        breakdown.append(breakdown_item)
 
     total_seconds = 0
     post_qmap = data.get("question_time_map") or data.get("time_spent") or {}

@@ -1,4 +1,7 @@
+<<<<<<< HEAD
 import datetime
+=======
+>>>>>>> origin/my-lms-contribution
 import pandas as pd
 from django import forms
 from django.db import transaction
@@ -6,10 +9,16 @@ from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.contrib.auth import get_user_model
 
+<<<<<<< HEAD
 from admin_panel.forms import parse_year_of_passing, year_of_passing_choices
 from users.utils import send_verification_email_on_commit
 from student.models import StudentProfile
 from college.models import College, CollegeFeatureAccess, Course, Section, FacultyProfile
+=======
+from users.utils import send_verification_email_on_commit
+from student.models import StudentProfile
+from college.models import College, Course, Section, FacultyProfile
+>>>>>>> origin/my-lms-contribution
 from trainer.models import TrainerProfile
 from tpo.models import TpoProfile
 
@@ -22,6 +31,7 @@ class CollegeScopedStudentForm(forms.ModelForm):
     section = forms.ModelChoiceField(queryset=Section.objects.all(), widget=forms.Select(attrs={'class': 'form-select'}))
     semester = forms.ChoiceField(choices=[(i, str(i)) for i in range(1, 13)], widget=forms.Select(attrs={'class': 'form-select'}))
     year = forms.ChoiceField(choices=[(i, str(i)) for i in range(1, 6)], widget=forms.Select(attrs={'class': 'form-select'}))
+<<<<<<< HEAD
     batch_year = forms.TypedChoiceField(
         label="Year of Passing",
         required=False,
@@ -31,6 +41,8 @@ class CollegeScopedStudentForm(forms.ModelForm):
         initial=datetime.date.today().year,
         widget=forms.Select(attrs={'class': 'form-select'}),
     )
+=======
+>>>>>>> origin/my-lms-contribution
     password = forms.CharField(required=False, widget=forms.PasswordInput(attrs={'class': 'form-control', 'placeholder': 'Optional: leave blank for email activation'}))
 
     class Meta:
@@ -77,6 +89,7 @@ class CollegeScopedStudentForm(forms.ModelForm):
             ).exists():
                 raise ValidationError(f"A student with USN {usn} is already registered in this batch.")
 
+<<<<<<< HEAD
         if self.college:
             existing_user = User.objects.filter(email__iexact=email).first() if email else None
             CollegeFeatureAccess.ensure_student_capacity(
@@ -84,6 +97,8 @@ class CollegeScopedStudentForm(forms.ModelForm):
                 existing_user=existing_user,
             )
 
+=======
+>>>>>>> origin/my-lms-contribution
         return cleaned_data
 
     def save(self, request, commit=True):
@@ -95,11 +110,14 @@ class CollegeScopedStudentForm(forms.ModelForm):
             gender = self.cleaned_data['gender']
 
             user = User.objects.filter(email__iexact=email).first()
+<<<<<<< HEAD
             CollegeFeatureAccess.ensure_student_capacity(
                 self.college,
                 existing_user=user,
                 lock=True,
             )
+=======
+>>>>>>> origin/my-lms-contribution
             created_new = False
             if not user:
                 user = User.objects.create_user(
@@ -125,7 +143,10 @@ class CollegeScopedStudentForm(forms.ModelForm):
                 section=self.cleaned_data['section'],
                 semester=self.cleaned_data['semester'],
                 year=self.cleaned_data['year'],
+<<<<<<< HEAD
                 batch_year=self.cleaned_data.get('batch_year') or datetime.date.today().year,
+=======
+>>>>>>> origin/my-lms-contribution
                 is_current=True
             )
 
@@ -189,6 +210,7 @@ class CollegeScopedBulkUploadForm(forms.Form):
                 continue
 
             try:
+<<<<<<< HEAD
                 year_of_passing = parse_year_of_passing(row)
                 with transaction.atomic():
                     user = User.objects.filter(email__iexact=email).first()
@@ -197,6 +219,10 @@ class CollegeScopedBulkUploadForm(forms.Form):
                         existing_user=user,
                         lock=True,
                     )
+=======
+                with transaction.atomic():
+                    user = User.objects.filter(email__iexact=email).first()
+>>>>>>> origin/my-lms-contribution
                     if not user:
                         user = User.objects.create_user(
                             email=email,
@@ -219,6 +245,7 @@ class CollegeScopedBulkUploadForm(forms.Form):
                         section=section,
                         semester=int(semester),
                         year=int(year),
+<<<<<<< HEAD
                         batch_year=year_of_passing,
                         is_current=True
                     )
@@ -226,6 +253,11 @@ class CollegeScopedBulkUploadForm(forms.Form):
             except ValidationError as ve:
                 err_msg = ve.message if hasattr(ve, 'message') else '; '.join(ve.messages)
                 failed.append({'row': idx, 'email': email, 'error': err_msg})
+=======
+                        is_current=True
+                    )
+                created.append(email)
+>>>>>>> origin/my-lms-contribution
             except Exception as e:
                 failed.append({'row': idx, 'email': email, 'error': str(e)})
 

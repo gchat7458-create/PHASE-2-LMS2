@@ -1,0 +1,18 @@
+{
+  "private": true,
+  "scripts": {
+    "build:livekit": "esbuild static/assessments/livekit_bundle_entry.js --bundle --minify --format=iife --outfile=static/assessments/livekit-client.bundle.js",
+    "build:face": "esbuild static/assessments/face_bundle_entry.js --bundle --minify --format=iife --outfile=static/assessments/face-detector.bundle.js",
+    "build:monitor": "npm run build:livekit && npm run build:face"
+  },
+  "dependencies": {
+    "@tensorflow-models/blazeface": "^0.1.0",
+    "@tensorflow/tfjs-backend-webgl": "^4.22.0",
+    "@tensorflow/tfjs-converter": "^4.22.0",
+    "@tensorflow/tfjs-core": "^4.22.0",
+    "livekit-client": "2.24.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

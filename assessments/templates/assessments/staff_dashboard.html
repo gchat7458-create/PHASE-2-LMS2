@@ -1,0 +1,95 @@
+{% extends "assessments/base.html" %}
+{% block title %}Prepwise dashboard · ATOMM LMS{% endblock %}
+{% block prepwise_content %}
+<main class="prepwise-dashboard">
+  <section class="dashboard-hero">
+    <div>
+      <p class="eyebrow">PREPWISE WORKSPACE</p>
+      <h1>{% if college %}{{ college.name }}{% elif selected_college_id == "unassigned" %}Unassigned legacy data{% else %}Interview programme overview{% endif %}</h1>
+      <p>Manage interview programmes, follow student progress, and keep each college’s activity organized.</p>
+    </div>
+    <div class="dashboard-hero-actions">
+      <a class="button secondary" href="{% url 'assessments:interview_console' %}{% if selected_college_id and selected_college_id != 'unassigned' %}?college={{ selected_college_id }}{% endif %}">Manage interviews</a>
+      <a class="button primary" href="{% url 'assessments:interview_assignment_new' %}{% if selected_college_id and selected_college_id != 'unassigned' %}?college={{ selected_college_id }}{% endif %}">＋ New interview</a>
+    </div>
+  </section>
+
+  {% if show_college_filter %}
+    <form method="get" class="dashboard-filter">
+      <div>
+        <label for="dashboard-college">College workspace</label>
+        <p class="field-help">Choose a college to view only its interview assignments and activity.</p>
+      </div>
+      <div class="dashboard-filter-controls">
+        <select id="dashboard-college" name="college">
+          <option value="" {% if not selected_college_id %}selected{% endif %}>All colleges</option>
+          <option value="unassigned" {% if selected_college_id == "unassigned" %}selected{% endif %}>Unassigned legacy records</option>
+          {% for item in colleges %}
+            <option value="{{ item.pk }}" {% if selected_college_id == item.pk|stringformat:"s" %}selected{% endif %}>{{ item.name }}</option>
+          {% endfor %}
+        </select>
+        <button class="button secondary" type="submit">Apply filter</button>
+        {% if selected_college_id %}<a class="text-link" href="{% url 'assessments:home' %}">Clear</a>{% endif %}
+      </div>
+    </form>
+  {% else %}
+    <div class="dashboard-tenant-label"><span>COLLEGE WORKSPACE</span><strong>{{ college.name }}</strong></div>
+  {% endif %}
+
+  <section class="dashboard-stats" aria-label="Prepwise overview">
+    <article class="dashboard-stat">
+      <span class="dashboard-stat-icon">◎</span>
+      <span class="dashboard-stat-label">Interview programmes</span>
+      <strong>{{ assignment_count }}</strong>
+      <small>{{ active_assignment_count }} active</small>
+    </article>
+    <article class="dashboard-stat">
+      <span class="dashboard-stat-icon">◷</span>
+      <span class="dashboard-stat-label">Interview sessions</span>
+      <strong>{{ session_count }}</strong>
+      <small>{{ completed_session_count }} completed</small>
+    </article>
+    <article class="dashboard-stat">
+      <span class="dashboard-stat-icon">♙</span>
+      <span class="dashboard-stat-label">Active students</span>
+      <strong>{{ student_count }}</strong>
+      <small>Across the selected workspace</small>
+    </article>
+    <article class="dashboard-stat">
+      <span class="dashboard-stat-icon">↗</span>
+      <span class="dashboard-stat-label">Average AI score</span>
+      <strong>{% if average_score != None %}{{ average_score|floatformat:1 }}{% else %}—{% endif %}</strong>
+      <small>Practice feedback, not a hiring measure</small>
+    </article>
+  </section>
+
+  <section class="section dashboard-activity">
+    <div class="section-heading">
+      <div><p class="eyebrow">STUDENT PROGRESS</p><h2>Recent assigned interviews</h2></div>
+      <a class="text-link" href="{% url 'assessments:interview_console' %}{% if selected_college_id and selected_college_id != 'unassigned' %}?college={{ selected_college_id }}{% endif %}">View all interviews →</a>
+    </div>
+    <div class="panel console-table-wrap">
+      <table class="console-table dashboard-activity-table">
+        <thead><tr><th>Student</th>{% if is_global_admin %}<th>College</th>{% endif %}<th>Assignment</th><th>Status</th><th>AI score</th><th>Started</th><th></th></tr></thead>
+        <tbody>
+          {% for session in recent_sessions %}
+            <tr>
+              <td><strong>{{ session.user.get_full_name|default:session.user.email }}</strong><small>{{ session.user.email }}</small></td>
+              {% if is_global_admin %}<td>{% if session.college %}{{ session.college.name }}{% elif session.assignment %}{{ session.assignment.college.name|default:"Unassigned" }}{% else %}Unassigned{% endif %}</td>{% endif %}
+              <td>{% if session.assignment %}{{ session.assignment.title }}{% else %}{{ session.assignment_title_snapshot }} (assignment deleted){% endif %}</td>
+              <td>{% if session.is_completed %}<span class="console-state console-state-active">Completed</span>{% else %}<span class="console-state">In progress</span>{% endif %}</td>
+              <td>{% if session.evaluation_score != None %}<strong>{{ session.evaluation_score }}/100</strong>{% else %}<span class="muted">—</span>{% endif %}</td>
+              <td>{{ session.started_at|date:"M j, Y · g:i A" }}</td>
+              <td><a class="text-link" href="{% url 'assessments:interview_admin_review' session.pk %}">Review →</a></td>
+            </tr>
+          {% empty %}
+            <tr><td class="console-empty" colspan="{% if is_global_admin %}7{% else %}6{% endif %}">No assigned interviews have started in this workspace yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <p class="dashboard-disclaimer">AI scores are for practice and coaching only. They are not validated hiring measures or hiring decisions.</p>
+</main>
+{% endblock %}

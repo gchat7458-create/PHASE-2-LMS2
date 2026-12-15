@@ -3,7 +3,10 @@ import uuid
 from phonenumber_field.modelfields import PhoneNumberField
 from django.utils import timezone
 from django.conf import settings
+<<<<<<< HEAD
 from django.core.exceptions import ValidationError
+=======
+>>>>>>> origin/my-lms-contribution
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 
@@ -190,7 +193,11 @@ class CollegeFeatureAccess(models.Model):
 
     # Licensing Limits & Dates
     max_students = models.PositiveIntegerField(
+<<<<<<< HEAD
         default=10000,
+=======
+        default=1000,
+>>>>>>> origin/my-lms-contribution
         help_text="Maximum allowed student accounts (0 for unlimited)"
     )
     subscription_start = models.DateField(null=True, blank=True)
@@ -280,6 +287,7 @@ class CollegeFeatureAccess(models.Model):
             return bool(getattr(self, feature_name))
         return False
 
+<<<<<<< HEAD
     def current_student_count(self):
         from student.models import StudentProfile
         return StudentProfile.objects.filter(college=self.college, is_current=True).count()
@@ -321,6 +329,8 @@ class CollegeFeatureAccess(models.Model):
                 f"Please contact your administrator to increase the student limit."
             )
 
+=======
+>>>>>>> origin/my-lms-contribution
 
 # Auto-create feature access record when a College is created
 @receiver(post_save, sender=College)
