@@ -79,12 +79,16 @@ def college_admin_dashboard(request):
                     messages.success(request, "Student account successfully created!")
                 return redirect('college_admin_dashboard')
             else:
+<<<<<<< HEAD
                 for field, errors in student_form.errors.items():
                     for error in errors:
                         if field == '__all__':
                             messages.error(request, str(error))
                         else:
                             messages.error(request, f"{field}: {error}")
+=======
+                messages.error(request, "Please correct the errors in the student registration form.")
+>>>>>>> origin/my-lms-contribution
 
         elif action == 'bulk_students':
             bulk_form = CollegeScopedBulkUploadForm(request.POST, request.FILES)
@@ -195,12 +199,19 @@ def download_student_template(request):
     ws = wb.active
     ws.title = "Student Upload Template"
 
+<<<<<<< HEAD
     from datetime import date
 
     headers = ["first_name", "email", "usn", "course", "section", "semester", "year", "year_of_passing", "gender", "mobile_number"]
     ws.append(headers)
 
     sample_row = ["John Doe", "john.doe@example.com", "1RV21CS001", "B.TECH CSE", "A", 3, 2, date.today().year, "Male", "9876543210"]
+=======
+    headers = ["first_name", "email", "usn", "course", "section", "semester", "year", "gender", "mobile_number"]
+    ws.append(headers)
+
+    sample_row = ["John Doe", "john.doe@example.com", "1RV21CS001", "B.TECH CSE", "A", 3, 2, "Male", "9876543210"]
+>>>>>>> origin/my-lms-contribution
     ws.append(sample_row)
 
     output = io.BytesIO()
@@ -226,11 +237,17 @@ def api_delete_student(request, student_id):
     else:
         student = get_object_or_404(StudentProfile, pk=student_id, college=college)
 
+<<<<<<< HEAD
     from admin_panel.views import delete_student_user_permanently
 
     user = student.user
     name = user.first_name or user.email
     delete_student_user_permanently(user)  # Cascades to student profile and cleans unmanaged FKs
+=======
+    user = student.user
+    name = user.first_name or user.email
+    user.delete()  # Cascades to student profile
+>>>>>>> origin/my-lms-contribution
     return JsonResponse({'status': 'success', 'message': f'Student "{name}" removed successfully.'})
 
 

@@ -28,6 +28,7 @@ document.addEventListener('DOMContentLoaded', async function () {
     viewSubmissions: apiDiv.dataset.viewSubmissions,
     allowRetake: apiDiv.dataset.allowRetake,
     removeAttempt: apiDiv.dataset.removeAttempt,
+    aiInterviews: apiDiv.dataset.aiInterviews,
   };
 
   const placeholder = '00000000-0000-0000-0000-000000000000';
@@ -96,6 +97,240 @@ document.addEventListener('DOMContentLoaded', async function () {
     return data;
   }
   const DROPDOWNS = await fetchDropdowns();
+
+  async function openAIInterviewModal(assignmentId = null) {
+    const modalId = 'ai-interview-modal';
+    closeModal('exam-modal');
+    closeModal(modalId);
+    let data = { colleges: [], students: [], assignments: [] };
+    try {
+      const r = await fetch(urls.aiInterviews, { credentials: 'same-origin' });
+      data = await r.json();
+      if (!r.ok) throw new Error(data.message || 'Could not load interview setup.');
+    } catch (error) {
+      showToast(error.message, false);
+      return;
+    }
+    const assignment = assignmentId
+      ? data.assignments.find(item => String(item.id) === String(assignmentId))
+      : null;
+    const selectedCollegeId = assignment?.college_id || data.colleges[0]?.id || '';
+
+    const cont = document.createElement('div');
+    cont.innerHTML = `
+      <button class="close-modal" type="button" aria-label="Close">×</button>
+      <h3>${assignment ? 'Edit AI Interview' : 'Add AI Interview'}</h3>
+      <p class="muted">This interview will use the same job-tailored AI interviewer and live dashboard.</p>
+      <form class="exam-form" id="ai-interview-form">
+        <div class="form-grid">
+          <label>Interview title
+            <input name="title" maxlength="180" required value="${escapeHtml(assignment?.title || '')}" placeholder="e.g. Backend engineer screening">
+          </label>
+          <label>Target role
+            <input name="role" maxlength="160" required value="${escapeHtml(assignment?.role || '')}" placeholder="e.g. Backend engineer">
+          </label>
+          <label>College
+            <select name="college_id" id="ai-interview-college" ${data.colleges.length === 1 ? 'disabled' : ''} required>
+              ${data.colleges.map(college => `<option value="${college.id}" ${college.id === selectedCollegeId ? 'selected' : ''}>${escapeHtml(college.name)}</option>`).join('')}
+            </select>
+          </label>
+          <label>Question limit
+            <input name="question_limit" type="number" min="1" max="20" required value="${assignment?.question_limit || 6}">
+          </label>
+        </div>
+        <label>Job description
+          <textarea name="job_description" rows="7" maxlength="12000" required placeholder="Paste the role requirements, responsibilities, and skills.">${escapeHtml(assignment?.job_description || '')}</textarea>
+        </label>
+        <fieldset class="ai-interview-student-picker">
+          <legend>Assign students</legend>
+          <p class="field-help">Choose the active students who should receive this interview. Search by name or email, then select recipients.</p>
+          <input type="search" id="ai-student-search" placeholder="Search active students">
+          <div class="student-picker-actions">
+            <button type="button" class="action-btn" id="select-matching-students">Select matching</button>
+            <button type="button" class="action-btn" id="clear-student-selection">Clear selection</button>
+          </div>
+          <div class="ai-student-options" id="ai-student-options"></div>
+          <p class="muted" id="ai-student-count"></p>
+        </fieldset>
+        <div class="form-actions">
+          <button type="button" class="action-btn ai-interview-cancel">Cancel</button>
+          <button type="submit" class="add-btn">${assignment ? 'Save Interview' : 'Create Interview'}</button>
+        </div>
+      </form>
+    `;
+    cont.querySelector('.close-modal').onclick = () => closeModal(modalId);
+    cont.querySelector('.ai-interview-cancel').onclick = () => closeModal(modalId);
+    createModal(modalId, cont);
+
+    const collegeSelect = cont.querySelector('#ai-interview-college');
+    const studentOptions = cont.querySelector('#ai-student-options');
+    const studentSearch = cont.querySelector('#ai-student-search');
+    const studentCount = cont.querySelector('#ai-student-count');
+    let cachedStudents = data.students;
+
+    const renderStudents = (students) => {
+      studentOptions.textContent = '';
+      const query = studentSearch.value.trim().toLowerCase();
+      const selectedIds = new Set(assignment?.student_ids || []);
+      let visible = 0;
+      students.forEach(student => {
+        if (query && !`${student.name} ${student.email}`.toLowerCase().includes(query)) return;
+        visible += 1;
+        const label = document.createElement('label');
+        label.className = 'ai-student-option';
+        label.innerHTML = `
+          <input type="checkbox" name="student_ids" value="${student.id}" ${selectedIds.has(student.id) ? 'checked' : ''}>
+          <span><strong>${escapeHtml(student.name)}</strong><small>${escapeHtml(student.email)}</small></span>
+        `;
+        studentOptions.appendChild(label);
+      });
+      if (!visible) {
+        const empty = document.createElement('p');
+        empty.className = 'muted';
+        empty.textContent = 'No matching students in this college.';
+        studentOptions.appendChild(empty);
+      }
+      updateStudentCount();
+    };
+    const updateStudentCount = () => {
+      const count = studentOptions.querySelectorAll('input[type="checkbox"]:checked').length;
+      const matching = studentOptions.querySelectorAll('.ai-student-option').length;
+      studentCount.textContent = `${count} selected · ${matching} matching students`;
+    };
+    studentSearch.addEventListener('input', () => renderStudents(cachedStudents));
+    studentOptions.addEventListener('change', updateStudentCount);
+    cont.querySelector('#select-matching-students').addEventListener('click', () => {
+      const query = studentSearch.value.trim().toLowerCase();
+      studentOptions.querySelectorAll('.ai-student-option').forEach(label => {
+        const checkbox = label.querySelector('input[type="checkbox"]');
+        const text = label.textContent.toLowerCase();
+        if (!query || text.includes(query)) checkbox.checked = true;
+      });
+      updateStudentCount();
+    });
+    cont.querySelector('#clear-student-selection').addEventListener('click', () => {
+      studentOptions.querySelectorAll('input[type="checkbox"]').forEach(checkbox => {
+        checkbox.checked = false;
+      });
+      updateStudentCount();
+    });
+
+    const loadStudents = async (collegeId) => {
+      if (!collegeId) return;
+      try {
+        const r = await fetch(`${urls.aiInterviews}?college=${encodeURIComponent(collegeId)}`, { credentials: 'same-origin' });
+        const next = await r.json();
+        if (r.ok) {
+          cachedStudents = next.students || [];
+          renderStudents(cachedStudents);
+        }
+      } catch (error) {
+        console.error(error);
+      }
+    };
+    collegeSelect.addEventListener('change', () => loadStudents(collegeSelect.value));
+    await loadStudents(selectedCollegeId);
+    renderStudents(cachedStudents);
+
+    cont.querySelector('#ai-interview-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const formData = new FormData(form);
+      const payload = {
+        title: formData.get('title'),
+        role: formData.get('role'),
+        job_description: formData.get('job_description'),
+        college_id: collegeSelect.value,
+        question_limit: Number(formData.get('question_limit')),
+        is_active: true,
+        student_ids: Array.from(form.querySelectorAll('input[name="student_ids"]:checked')).map(input => input.value),
+      };
+      const submitButton = form.querySelector('button[type="submit"]');
+      submitButton.disabled = true;
+      try {
+        const endpoint = assignmentId
+          ? `${urls.aiInterviews}${assignmentId}/`
+          : urls.aiInterviews;
+        const r = await fetch(endpoint, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': csrfToken,
+          },
+          body: JSON.stringify(payload),
+        });
+        const response = await r.json();
+        if (!r.ok || response.status !== 'success') throw new Error(response.message || 'Could not save the AI interview.');
+        showToast(response.message || 'AI interview saved.', true);
+        closeModal(modalId);
+        await renderAssessmentPage();
+      } catch (error) {
+        showToast(error.message, false);
+        submitButton.disabled = false;
+      }
+    });
+    openModal(modalId);
+  }
+
+  async function openAIInterviewManager() {
+    const modalId = 'ai-interview-manager-modal';
+    closeModal(modalId);
+    const cont = document.createElement('div');
+    cont.innerHTML = `
+      <button class="close-modal" type="button" aria-label="Close">×</button>
+      <h3>Manage AI Interviews</h3>
+      <p class="muted">Choose an interview to edit, monitor, or delete.</p>
+      <div id="ai-interview-manager-list" class="ai-interview-manager-list">
+        <p class="muted">Loading interviews...</p>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="action-btn ai-manager-close">Close</button>
+      </div>
+    `;
+    cont.querySelector('.close-modal').onclick = () => closeModal(modalId);
+    cont.querySelector('.ai-manager-close').onclick = () => closeModal(modalId);
+    createModal(modalId, cont);
+    openModal(modalId);
+
+    try {
+      const r = await fetch(urls.aiInterviews, { credentials: 'same-origin' });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.message || 'Could not load AI interviews.');
+      const list = cont.querySelector('#ai-interview-manager-list');
+      list.textContent = '';
+      if (!data.assignments.length) {
+        const empty = document.createElement('p');
+        empty.className = 'muted';
+        empty.textContent = 'No AI interviews have been created.';
+        list.appendChild(empty);
+        return;
+      }
+      data.assignments.forEach(item => {
+        const row = document.createElement('article');
+        row.className = 'ai-interview-manager-row';
+        row.innerHTML = `
+          <div class="ai-interview-manager-main">
+            <strong>${escapeHtml(item.title)}</strong>
+            <span>${escapeHtml(item.role)} · ${escapeHtml(item.college_name || 'No college')} · ${item.student_count} students · ${item.session_count} sessions</span>
+          </div>
+          <div class="ai-interview-manager-actions">
+            <a class="action-btn" href="${item.monitor_url}">Monitor</a>
+            <button type="button" class="action-btn ai-manager-edit" data-id="${item.id}">Edit</button>
+            <button type="button" class="action-btn danger ai-manager-delete" data-id="${item.id}" data-title="${escapeHtml(item.title)}">Delete</button>
+          </div>
+        `;
+        list.appendChild(row);
+      });
+    } catch (error) {
+      const list = cont.querySelector('#ai-interview-manager-list');
+      list.textContent = '';
+      const message = document.createElement('p');
+      message.className = 'muted';
+      message.textContent = error.message;
+      list.appendChild(message);
+    }
+  }
 
   // ─── Bulk Upload Format Modal ───────────────────────────────────────────────
   function showBulkUploadFormatModal(examId, endpoint) {
@@ -259,6 +494,92 @@ document.addEventListener('DOMContentLoaded', async function () {
     attachSearchControls();
   }
 
+  async function renderAIInterviews() {
+    const main = document.getElementById('assessment-main');
+    let panel = document.getElementById('ai-interviews-panel');
+    if (!panel) {
+      panel = document.createElement('section');
+      panel.className = 'ai-interview-panel';
+      panel.id = 'ai-interviews-panel';
+      main?.prepend(panel);
+    }
+
+    try {
+      const r = await fetch(urls.aiInterviews, { credentials: 'same-origin' });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.message || 'Could not load AI interviews.');
+      const cards = panel.querySelector('#aiInterviewCards');
+      cards.textContent = '';
+      if (!data.assignments.length) {
+        const empty = document.createElement('div');
+        empty.className = 'sch-empty-state';
+        empty.textContent = 'No AI interviews created yet.';
+        cards.appendChild(empty);
+        return;
+      }
+      data.assignments.forEach(item => {
+        const card = document.createElement('article');
+        card.className = 'scheduled-exam-card status-border-purple';
+        card.dataset.title = item.title || '';
+        card.innerHTML = `
+          <div class="card-header-row">
+            <div class="card-title-group">
+              <div class="card-doc-icon doc-icon-purple">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 2a8 8 0 0 0-8 8v2a4 4 0 0 0 4 4h1v-6H7a5 5 0 0 1 10 0h-2v6h1a4 4 0 0 0 4-4v-2a8 8 0 0 0-8-8z"></path>
+                  <path d="M9 20h6"></path>
+                </svg>
+              </div>
+              <div class="card-title-meta">
+                <h3 class="card-exam-title">${escapeHtml(item.title)}</h3>
+                <div class="card-exam-sub">${escapeHtml(item.role)} <span class="meta-pipe">|</span> ${item.question_limit} questions <span class="meta-bullet">•</span> ${item.student_count} students</div>
+              </div>
+            </div>
+            <div class="card-actions-group">
+              <a class="sch-card-btn sch-card-btn-schedule" href="${item.monitor_url}" title="Open live monitor">
+                <span style="pointer-events:none;">Live monitor</span>
+              </a>
+              <button type="button" class="sch-card-btn sch-card-btn-questions edit-ai-interview" data-id="${item.id}" title="Edit AI interview">
+                <span style="pointer-events:none;">Edit</span>
+              </button>
+              <button type="button" class="sch-card-btn sch-card-btn-preview delete-ai-interview" data-id="${item.id}" title="Delete AI interview">
+                <span style="pointer-events:none;">Delete</span>
+              </button>
+            </div>
+          </div>
+          <div class="card-metrics-row">
+            <div class="card-metric">
+              <span class="sch-metric-label">College</span>
+              <span class="sch-metric-value">${escapeHtml(item.college_name || '—')}</span>
+            </div>
+            <div class="card-metric">
+              <span class="sch-metric-label">Job description</span>
+              <span class="sch-metric-value">${escapeHtml((item.job_description || '').slice(0, 120))}${item.job_description && item.job_description.length > 120 ? '…' : ''}</span>
+            </div>
+            <div class="card-metric">
+              <span class="sch-metric-label">Sessions</span>
+              <span class="sch-metric-value">${item.session_count}</span>
+            </div>
+          </div>
+        `;
+        cards.appendChild(card);
+      });
+      panel.querySelector('#aiInterviewSearch').addEventListener('input', event => {
+        const query = event.target.value.trim().toLowerCase();
+        cards.querySelectorAll('.scheduled-exam-card').forEach(card => {
+          card.style.display = card.dataset.title.toLowerCase().includes(query) ? '' : 'none';
+        });
+      });
+    } catch (error) {
+      const cards = panel.querySelector('#aiInterviewCards');
+      cards.innerHTML = '';
+      const empty = document.createElement('div');
+      empty.className = 'sch-empty-state';
+      empty.textContent = error.message;
+      cards.appendChild(empty);
+    }
+  }
+
   async function renderExamTable() {
     const r = await fetch(urls.listExams,{credentials:'same-origin'});
     const { exams=[] } = await r.json();
@@ -273,7 +594,7 @@ document.addEventListener('DOMContentLoaded', async function () {
     const titleGroup = document.createElement('div');
     const h2 = document.createElement('h2');
     h2.className = 'scheduled-header-title';
-    h2.textContent = 'Exams';
+    h2.textContent = 'Assessments';
     const sub = document.createElement('p');
     sub.className = 'scheduled-header-subtitle';
     sub.textContent = 'Create, manage, and configure all assessment exams.';
@@ -288,10 +609,18 @@ document.addEventListener('DOMContentLoaded', async function () {
         <line x1="12" y1="5" x2="12" y2="19"></line>
         <line x1="5" y1="12" x2="19" y2="12"></line>
       </svg>
-      <span style="pointer-events:none;">Add Exam</span>
+      <span style="pointer-events:none;">Add Assessment</span>
     `;
+    const manageAIBtn = document.createElement('button');
+    manageAIBtn.type = 'button';
+    manageAIBtn.className = 'btn-schedule-new-exam';
+    manageAIBtn.id = 'manageAIInterviewsBtn';
+    manageAIBtn.textContent = 'Manage AI Interviews';
 
-    headerRow.append(titleGroup, addExamBtn);
+    const headerActions = document.createElement('div');
+    headerActions.className = 'assessment-header-actions';
+    headerActions.append(manageAIBtn, addExamBtn);
+    headerRow.append(titleGroup, headerActions);
     main.appendChild(headerRow);
 
     // 2. Search Bar
@@ -837,6 +1166,54 @@ document.addEventListener('DOMContentLoaded', async function () {
 
   // ─── Events ────────────────────────────────────────────────────────────────
   document.addEventListener('click', async e=>{
+    if (e.target.id==='manageAIInterviewsBtn' || e.target.closest('#manageAIInterviewsBtn')) openAIInterviewManager();
+    const managerEdit = e.target.closest('.ai-manager-edit');
+    if (managerEdit) {
+      closeModal('ai-interview-manager-modal');
+      window.location.href = `/prepwise/manage/interviews/${managerEdit.dataset.id}/edit/`;
+    }
+    const managerDelete = e.target.closest('.ai-manager-delete');
+    if (managerDelete) {
+      const title = managerDelete.dataset.title || 'this AI interview';
+      const confirmation = prompt(`Type DELETE to remove "${title}". Interview session history will be kept.`);
+      if (confirmation === 'DELETE') {
+        try {
+          const r = await fetch(`${urls.aiInterviews}${managerDelete.dataset.id}/`, {
+            method: 'DELETE',
+            credentials: 'same-origin',
+            headers: { 'X-CSRFToken': csrfToken },
+          });
+          const response = await r.json();
+          if (!r.ok || response.status !== 'success') throw new Error(response.message || 'Could not delete the AI interview.');
+          showToast(response.message, true);
+          closeModal('ai-interview-manager-modal');
+          await renderAssessmentPage();
+        } catch (error) {
+          showToast(error.message, false);
+        }
+      }
+    }
+    if (e.target.id==='addAIInterviewBtn' || e.target.closest('#addAIInterviewBtn')) openAIInterviewModal();
+    const editAIButton = e.target.closest('.edit-ai-interview');
+    if (editAIButton) {
+      window.location.href = `/prepwise/manage/interviews/${editAIButton.dataset.id}/edit/`;
+    }
+    const deleteAIButton = e.target.closest('.delete-ai-interview');
+    if (deleteAIButton && confirm('Delete this AI interview? Interview sessions will be kept as history.')) {
+      try {
+        const r = await fetch(`${urls.aiInterviews}${deleteAIButton.dataset.id}/`, {
+          method: 'DELETE',
+          credentials: 'same-origin',
+          headers: { 'X-CSRFToken': csrfToken },
+        });
+        const response = await r.json();
+        if (!r.ok || response.status !== 'success') throw new Error(response.message || 'Could not delete the AI interview.');
+        showToast(response.message, true);
+        await renderAssessmentPage();
+      } catch (error) {
+        showToast(error.message, false);
+      }
+    }
     if (e.target.id==='addExamBtn' || e.target.closest('#addExamBtn')) openExamModal();
     if (e.target.closest('#scheduleNewExamBtn')) openScheduleModal();
     const editExamBtn = e.target.closest('.edit-exam');
@@ -1288,8 +1665,28 @@ function getSubmissionStatusMeta(status) {
     cont.appendChild(x);
 
     const h3=document.createElement('h3');
-    h3.textContent = id ? 'Edit Exam' : 'Add Exam';
+    h3.textContent = id ? 'Edit Exam' : 'Add Assessment';
     cont.appendChild(h3);
+
+    if (!id) {
+      const assessmentType=document.createElement('label');
+      assessmentType.textContent='Assessment Type';
+      const assessmentSelect=document.createElement('select');
+      assessmentSelect.id='assessmentType';
+      assessmentSelect.required=true;
+      assessmentSelect.innerHTML=`
+        <option value="exam" selected>Exam</option>
+        <option value="ai-interview">AI Interview</option>
+      `;
+      assessmentType.appendChild(assessmentSelect);
+      cont.appendChild(assessmentType);
+      assessmentSelect.addEventListener('change',()=>{
+        if (assessmentSelect.value === 'ai-interview') {
+          closeModal('exam-modal');
+          window.location.href = '/prepwise/manage/interviews/new/';
+        }
+      });
+    }
 
     const form=document.createElement('form');
     form.id='examForm'; form.autocomplete='off';
@@ -2828,7 +3225,6 @@ const d = {
         </div>
       </div>
     `;
-
     const headerRight = document.createElement('div');
     headerRight.className = 'questions-fs-header-right';
 
@@ -3560,7 +3956,9 @@ const d = {
       qHeaderLine.style.marginBottom = '15px';
 
       const qTitle = document.createElement('span');
-      qTitle.innerHTML = `<strong>Question ${currentIndex + 1} of ${questions.length}</strong> <span style="background: #e2e8f0; color: #475569; padding: 2px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: 700; margin-left: 8px;">${q.type}</span>`;
+      const questionTypeLabel = q.type === 'AI_INTERVIEW' ? 'AI Interview' : q.type;
+      const previewTypeLabel = q.type === 'VOICE' ? 'Voice Response' : questionTypeLabel;
+      qTitle.innerHTML = `<strong>Question ${currentIndex + 1} of ${questions.length}</strong> <span style="background: #e2e8f0; color: #475569; padding: 2px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: 700; margin-left: 8px;">${escapeHtml(previewTypeLabel)}</span>`;
       if (q.section_tag) {
         qTitle.innerHTML += ` <span style="background: #e0f2fe; color: #0369a1; padding: 2px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: 700; margin-left: 8px;">${q.section_tag}</span>`;
       }
@@ -3575,7 +3973,9 @@ const d = {
       qBlock.appendChild(qHeaderLine);
 
       const qText = document.createElement('p');
-      qText.textContent = q.question_text;
+      qText.textContent = q.type === 'AI_INTERVIEW'
+        ? `Interview focus: ${q.question_text}`
+        : q.question_text;
       qText.style.fontSize = '1.15rem';
       qText.style.color = '#1e293b';
       qText.style.lineHeight = '1.6';
@@ -3599,7 +3999,88 @@ const d = {
       const inputWrap = document.createElement('div');
       inputWrap.style.marginBottom = '20px';
 
-      if (q.type === 'MCQ') {
+      if (q.type === 'AI_INTERVIEW') {
+        const interviewPreview = document.createElement('section');
+        interviewPreview.setAttribute('aria-label', 'AI interview console preview');
+        interviewPreview.style.padding = '22px';
+        interviewPreview.style.border = '1px solid #dce8e1';
+        interviewPreview.style.borderRadius = '14px';
+        interviewPreview.style.background = 'linear-gradient(135deg, #f8fcf9 0%, #f2f7ff 100%)';
+
+        const interviewHeader = document.createElement('div');
+        interviewHeader.style.display = 'flex';
+        interviewHeader.style.alignItems = 'center';
+        interviewHeader.style.justifyContent = 'space-between';
+        interviewHeader.style.gap = '12px';
+        interviewHeader.style.marginBottom = '18px';
+
+        const interviewerIdentity = document.createElement('div');
+        interviewerIdentity.style.display = 'flex';
+        interviewerIdentity.style.alignItems = 'center';
+        interviewerIdentity.style.gap = '12px';
+
+        const interviewerAvatar = document.createElement('img');
+        interviewerAvatar.src = '/static/images/Aura.png';
+        interviewerAvatar.alt = '';
+        interviewerAvatar.style.width = '64px';
+        interviewerAvatar.style.height = '64px';
+        interviewerAvatar.style.objectFit = 'contain';
+        interviewerAvatar.style.borderRadius = '12px';
+        interviewerAvatar.style.background = '#ffffff';
+        interviewerAvatar.style.boxShadow = '0 4px 14px rgba(15, 122, 65, 0.12)';
+
+        const interviewerText = document.createElement('div');
+        const interviewerName = document.createElement('strong');
+        interviewerName.textContent = 'Aura · AI interviewer';
+        interviewerName.style.display = 'block';
+        interviewerName.style.color = '#1e293b';
+        interviewerName.style.fontSize = '1rem';
+        const interviewerStatus = document.createElement('span');
+        interviewerStatus.textContent = 'Interview console preview';
+        interviewerStatus.style.display = 'block';
+        interviewerStatus.style.marginTop = '4px';
+        interviewerStatus.style.color = '#64748b';
+        interviewerStatus.style.fontSize = '0.85rem';
+        interviewerText.append(interviewerName, interviewerStatus);
+        interviewerIdentity.append(interviewerAvatar, interviewerText);
+
+        const questionCount = document.createElement('span');
+        questionCount.textContent = `${q.ai_interview_question_limit || 6} questions`;
+        questionCount.style.padding = '6px 10px';
+        questionCount.style.borderRadius = '20px';
+        questionCount.style.background = '#e8f5ed';
+        questionCount.style.color = '#167343';
+        questionCount.style.fontSize = '0.82rem';
+        questionCount.style.fontWeight = '700';
+        interviewHeader.append(interviewerIdentity, questionCount);
+
+        const roleLine = document.createElement('p');
+        roleLine.style.margin = '0 0 10px';
+        roleLine.style.color = '#334155';
+        const roleLabel = document.createElement('strong');
+        roleLabel.textContent = 'Role: ';
+        roleLine.append(roleLabel, document.createTextNode(q.ai_interview_role || 'AI Interview'));
+
+        const jobDescription = document.createElement('p');
+        jobDescription.textContent = q.ai_interview_job_description || 'No job description provided.';
+        jobDescription.style.margin = '0';
+        jobDescription.style.padding = '14px';
+        jobDescription.style.border = '1px solid #e2e8f0';
+        jobDescription.style.borderRadius = '9px';
+        jobDescription.style.background = '#ffffff';
+        jobDescription.style.color = '#475569';
+        jobDescription.style.fontSize = '0.9rem';
+        jobDescription.style.lineHeight = '1.6';
+        jobDescription.style.whiteSpace = 'pre-wrap';
+
+        const liveNotice = document.createElement('p');
+        liveNotice.textContent = 'Students can open the live interview during an active exam and answer by voice or text.';
+        liveNotice.style.margin = '14px 0 0';
+        liveNotice.style.color = '#64748b';
+        liveNotice.style.fontSize = '0.82rem';
+        interviewPreview.append(interviewHeader, roleLine, jobDescription, liveNotice);
+        qBlock.appendChild(interviewPreview);
+      } else if (q.type === 'MCQ') {
         let options = q.options;
         if (typeof options === 'string') {
           try { options = JSON.parse(options); } catch(e) { options = []; }
@@ -3679,6 +4160,29 @@ const d = {
           updatePaletteColors();
         };
         inputWrap.appendChild(textarea);
+      } else if (q.type === 'VOICE') {
+        const voicePreview = document.createElement('section');
+        voicePreview.style.padding = '18px';
+        voicePreview.style.border = '1px solid #d6e8dc';
+        voicePreview.style.borderRadius = '12px';
+        voicePreview.style.background = '#f5faf7';
+
+        const voicePreviewLabel = document.createElement('p');
+        voicePreviewLabel.textContent = 'VOICE RESPONSE PREVIEW';
+        voicePreviewLabel.style.margin = '0 0 8px';
+        voicePreviewLabel.style.color = '#0f7a41';
+        voicePreviewLabel.style.fontSize = '0.75rem';
+        voicePreviewLabel.style.fontWeight = '800';
+        voicePreviewLabel.style.letterSpacing = '0.08em';
+
+        const voicePreviewNote = document.createElement('p');
+        voicePreviewNote.textContent = 'Students can listen to the prompt, record an answer, review the transcript, or type instead.';
+        voicePreviewNote.style.margin = '0';
+        voicePreviewNote.style.color = '#52665a';
+        voicePreviewNote.style.fontSize = '0.9rem';
+        voicePreviewNote.style.lineHeight = '1.6';
+        voicePreview.append(voicePreviewLabel, voicePreviewNote);
+        inputWrap.appendChild(voicePreview);
       } else if (q.type === 'CODE' || q.type === 'Code') {
         const editorMock = document.createElement('div');
         editorMock.style.display = 'flex';
@@ -3715,18 +4219,20 @@ const d = {
         editorMock.appendChild(textarea);
         inputWrap.appendChild(editorMock);
       }
-      qBlock.appendChild(inputWrap);
+      if (q.type !== 'AI_INTERVIEW') {
+        qBlock.appendChild(inputWrap);
 
-      const correctAns = document.createElement('div');
-      correctAns.style.background = '#f0fdf4';
-      correctAns.style.border = '1px solid #dcfce7';
-      correctAns.style.padding = '12px 16px';
-      correctAns.style.borderRadius = '8px';
-      correctAns.style.fontSize = '0.92rem';
-      correctAns.style.color = '#15803d';
-      correctAns.style.fontWeight = '600';
-      correctAns.innerHTML = `<i class="fas fa-check-circle"></i> <strong>Correct Answer:</strong> ${escapeHtml(q.correct_answer || '—')}`;
-      qBlock.appendChild(correctAns);
+        const correctAns = document.createElement('div');
+        correctAns.style.background = '#f0fdf4';
+        correctAns.style.border = '1px solid #dcfce7';
+        correctAns.style.padding = '12px 16px';
+        correctAns.style.borderRadius = '8px';
+        correctAns.style.fontSize = '0.92rem';
+        correctAns.style.color = '#15803d';
+        correctAns.style.fontWeight = '600';
+        correctAns.innerHTML = `<i class="fas fa-check-circle"></i> <strong>Correct Answer:</strong> ${escapeHtml(q.correct_answer || '—')}`;
+        qBlock.appendChild(correctAns);
+      }
 
       qContentArea.appendChild(qBlock);
 
@@ -3860,10 +4366,11 @@ const d = {
         <div class="questions-fs-meta">
           <span><strong>Domain:</strong> ${escapeHtml(examDomain || 'General')}</span>
           <span class="meta-pipe">|</span>
-          <span>Configure question type, marks, statement, and options.</span>
+          <span id="q-form-subtitle">Configure question type, marks, statement, and options.</span>
         </div>
       </div>
     `;
+    const headerSubtitle = headerLeft.querySelector('#q-form-subtitle');
 
     const headerRight = document.createElement('div');
     headerRight.className = 'questions-fs-header-right';
@@ -3936,6 +4443,11 @@ const d = {
       typeList.push(['Code', 'Coding Challenge']);
     }
     typeList.push(['DESC', 'Descriptive / Essay']);
+<<<<<<< HEAD
+=======
+    typeList.push(['VOICE', 'Voice Response']);
+    typeList.push(['AI_INTERVIEW', 'AI Interview']);
+>>>>>>> origin/my-lms-contribution
 
     typeList.forEach(([val, label]) => {
       const o = document.createElement('option');
@@ -3970,11 +4482,12 @@ const d = {
           <label class="q-form-label" for="qMarks">Marks *</label>
           <input type="number" id="qMarks" name="marks" class="q-form-input" required min="1" value="${existing?.marks ?? 1}">
         </div>
-        <div>
+        <div id="q-negative-mark-group">
           <label class="q-form-label" for="qNegMark">Negative Mark</label>
           <input type="number" id="qNegMark" name="negative_mark" class="q-form-input" min="0" step="any" value="${existing?.negative_mark ?? 0}">
         </div>
       </div>
+      <small id="q-marks-help" class="q-form-help" hidden></small>
     `;
     const inMarks = marksGroup.querySelector('#qMarks');
     const inNeg = marksGroup.querySelector('#qNegMark');
@@ -4004,6 +4517,7 @@ const d = {
     // Image Upload
     const imgGroup = document.createElement('div');
     imgGroup.className = 'q-form-group q-img-upload-box';
+    imgGroup.id = 'q-image-group';
     imgGroup.style.marginTop = '16px';
 
     const imgLabel = document.createElement('label');
@@ -4354,10 +4868,114 @@ const d = {
         descWrap.append(list, addKw);
         dyn.appendChild(descWrap);
       }
+
+      if (type === 'VOICE') {
+        const voiceWrap = document.createElement('div');
+        voiceWrap.className = 'q-form-grid-2';
+        const selectedLanguage = existing?.voice_response_language || 'en-IN';
+        voiceWrap.innerHTML = `
+          <div class="q-form-group">
+            <label class="q-form-label" for="voiceResponseLanguage">Prompt and transcription language *</label>
+            <select id="voiceResponseLanguage" class="q-form-select">
+              <option value="en-IN">English (India)</option>
+              <option value="en-US">English (United States)</option>
+              <option value="en-GB">English (United Kingdom)</option>
+              <option value="hi-IN">Hindi (India)</option>
+              <option value="ta-IN">Tamil (India)</option>
+              <option value="te-IN">Telugu (India)</option>
+            </select>
+            <small class="q-form-help">Used by supported browsers to read the question aloud and recognize the spoken answer.</small>
+          </div>
+          <div class="q-form-group">
+            <label class="q-form-label" for="voiceResponseMinCharacters">Minimum transcript length (advisory) *</label>
+            <input id="voiceResponseMinCharacters" class="q-form-input" type="number" min="1" max="10000" required
+              value="${existing?.min_characters || 10}">
+            <small class="q-form-help">Short transcripts are still evaluated; the completeness score reflects missing detail.</small>
+          </div>
+          <div class="q-form-group" style="grid-column: 1 / -1;">
+            <label class="q-form-label" for="voiceResponseRubric">AI grading criteria *</label>
+            <textarea id="voiceResponseRubric" class="q-form-textarea" rows="5" maxlength="12000" required
+              placeholder="One specific criterion per line, for example:&#10;Accurately explains the main concept&#10;Gives a relevant example and explains how it supports the answer">${escapeHtml(existing?.voice_response_rubric || '')}</textarea>
+            <small class="q-form-help">Enter expected answer ideas for Core accuracy and Completeness. Layer 2 scores Core accuracy (40%), Completeness (30%), and Coherence &amp; clarity (30%) from 1–3; this weighted score determines marks. A separate workplace competency evidence profile covers problem-solving, collaboration, adaptability, ownership, and workplace communication only when this answer provides evidence. It is practice feedback, not a validated psychometric test, and does not change marks. Audio is not saved, so STT accuracy and combined pass/fail routing are unavailable. Accent, pronunciation, grammar, and speech style are not scored.</small>
+          </div>
+          <p class="q-form-help" style="grid-column: 1 / -1;">Audio is not saved by the LMS. Students can review or correct the transcript before submitting; typing remains available if speech recognition is unsupported.</p>
+        `;
+        voiceWrap.querySelector('#voiceResponseLanguage').value = selectedLanguage;
+        dyn.appendChild(voiceWrap);
+      }
+
+      if (type === 'AI_INTERVIEW') {
+        const interviewWrap = document.createElement('div');
+        interviewWrap.className = 'q-form-grid-2';
+        interviewWrap.innerHTML = `
+          <div class="q-form-group">
+            <label class="q-form-label" for="aiInterviewRole">Role / Job Title *</label>
+            <input id="aiInterviewRole" class="q-form-input" type="text" maxlength="160" required
+              value="${escapeHtml(existing?.ai_interview_role || '')}"
+              placeholder="e.g. Data Analyst">
+          </div>
+          <div class="q-form-group">
+            <label class="q-form-label" for="aiInterviewQuestionLimit">Interviewer Questions *</label>
+            <input id="aiInterviewQuestionLimit" class="q-form-input" type="number" min="1" max="20" required
+              value="${existing?.ai_interview_question_limit || 6}">
+            <small class="q-form-help">Includes the opening question (1–20).</small>
+          </div>
+          <div class="q-form-group" style="grid-column: 1 / -1;">
+            <label class="q-form-label" for="aiInterviewJobDescription">Job Description *</label>
+            <textarea id="aiInterviewJobDescription" class="q-form-textarea" rows="8"
+              maxlength="12000" required
+              placeholder="Add the role’s responsibilities, required skills, tools, and qualifications...">${escapeHtml(existing?.ai_interview_job_description || '')}</textarea>
+          </div>
+          <small class="q-form-help" style="grid-column: 1 / -1;">Students provide their resume before starting. The interviewer uses it with the role, job description, and focus above.</small>
+        `;
+        dyn.appendChild(interviewWrap);
+      }
+    }
+
+    function updateTypePresentation(type) {
+      const isInterview = type === 'AI_INTERVIEW';
+      const isVoiceResponse = type === 'VOICE';
+      if (headerSubtitle) {
+        headerSubtitle.textContent = isInterview
+          ? 'Set the interview role, focus, requirements, question count, and exam marks.'
+          : isVoiceResponse
+            ? 'Configure a spoken-answer question with read-aloud prompt and editable speech transcript.'
+            : 'Configure question type, marks, statement, and options.';
+      }
+      textLabel.textContent = isInterview ? 'Interview Focus / Instructions *' : isVoiceResponse ? 'Question Prompt *' : 'Question Statement *';
+      inText.placeholder = isInterview
+        ? 'What skills, competencies, or scenarios should the interviewer focus on?'
+        : isVoiceResponse
+          ? 'Enter a clear prompt students can read or listen to...'
+          : 'Enter the complete question text or problem statement here...';
+      sectionLabel.textContent = isInterview
+        ? 'Skill / Competency (Optional)'
+        : 'Section / Topic (Optional)';
+      const marksLabel = marksGroup.querySelector('label[for="qMarks"]');
+      if (marksLabel) marksLabel.textContent = isInterview ? 'Interview Marks *' : isVoiceResponse ? 'Voice Response Marks *' : 'Marks *';
+      const negativeGroup = marksGroup.querySelector('#q-negative-mark-group');
+      if (negativeGroup) negativeGroup.hidden = isInterview || isVoiceResponse;
+      const marksHelp = marksGroup.querySelector('#q-marks-help');
+      if (marksHelp) {
+        marksHelp.hidden = !(isInterview || isVoiceResponse);
+        marksHelp.textContent = isInterview
+          ? 'The AI interview score is converted proportionally to these exam marks.'
+          : 'Voice answers use the descriptive response length threshold and are saved as editable text.';
+      }
+      imgGroup.hidden = isInterview;
+      card2Title.textContent = isInterview
+        ? '2. AI Interview Setup'
+        : isVoiceResponse
+          ? '2. Voice Response Setup'
+          : '2. Answer Options & Evaluation';
     }
 
     renderFields(selType.value);
-    selType.onchange = () => renderFields(selType.value);
+    updateTypePresentation(selType.value);
+    selType.onchange = () => {
+      renderFields(selType.value);
+      updateTypePresentation(selType.value);
+    };
 
     // Create modal with fullscreen flag
     const modalEl = createModal(modalId, cont, true);
@@ -4396,7 +5014,12 @@ const d = {
         input_example: '',
         expected_output: '',
         expected_keywords: [],
-        min_characters: 0
+        min_characters: 0,
+        voice_response_language: 'en-IN',
+        voice_response_rubric: '',
+        ai_interview_role: '',
+        ai_interview_job_description: '',
+        ai_interview_question_limit: null
       };
 
       if (body.type === 'MCQ') {
@@ -4431,6 +5054,20 @@ const d = {
         body.min_characters = Number(document.getElementById('minCharacters')?.value) || 0;
       }
 
+      if (body.type === 'VOICE') {
+        body.voice_response_language = document.getElementById('voiceResponseLanguage')?.value || 'en-IN';
+        body.min_characters = Number(document.getElementById('voiceResponseMinCharacters')?.value || 0);
+        body.voice_response_rubric = document.getElementById('voiceResponseRubric')?.value.trim() || '';
+        body.negative_mark = 0;
+      }
+
+      if (body.type === 'AI_INTERVIEW') {
+        body.ai_interview_role = document.getElementById('aiInterviewRole')?.value.trim() || '';
+        body.ai_interview_job_description = document.getElementById('aiInterviewJobDescription')?.value.trim() || '';
+        body.ai_interview_question_limit = Number(document.getElementById('aiInterviewQuestionLimit')?.value || 0);
+        body.negative_mark = 0;
+      }
+
       const fd = new FormData();
       fd.append('question_text', body.question_text);
       fd.append('type', body.type);
@@ -4444,6 +5081,11 @@ const d = {
       fd.append('expected_output', body.expected_output || '');
       fd.append('expected_keywords', JSON.stringify(body.expected_keywords || []));
       fd.append('min_characters', body.min_characters || 0);
+      fd.append('voice_response_language', body.voice_response_language || 'en-IN');
+      fd.append('voice_response_rubric', body.voice_response_rubric || '');
+      fd.append('ai_interview_role', body.ai_interview_role || '');
+      fd.append('ai_interview_job_description', body.ai_interview_job_description || '');
+      fd.append('ai_interview_question_limit', body.ai_interview_question_limit || '');
 
       if (imgInput.files && imgInput.files[0]) {
         fd.append('image', imgInput.files[0]);

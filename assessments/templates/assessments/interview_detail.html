@@ -1,0 +1,440 @@
+{% extends interview_base_template %}
+{% load static exam_tags %}
+{% block title %}{{ session.role }} interview · Prepwise{% endblock %}
+{% block prepwise_content %}
+<div
+  class="virtual-interview"
+  data-interview-id="{{ session.pk }}"
+  data-activity-url="{% url 'assessments:interview_session_activity' session.pk %}"
+  data-completed="{% if session.is_completed %}true{% else %}false{% endif %}"
+  data-embedded-exam="{{ embedded_exam_interview|yesno:'true,false' }}"
+  data-scheduled-exam-id="{% if session.scheduled_exam_id %}{{ session.scheduled_exam_id }}{% elif session.pre_assessment_id %}{{ session.pre_assessment_id }}{% endif %}"
+  data-exam-question-id="{{ session.exam_question_id|default_if_none:'' }}"
+  data-evaluation-score="{{ session.evaluation_score|default_if_none:'' }}"
+  data-monitor-focus="{% if session.assignment %}true{% else %}false{% endif %}"
+  data-camera-mode="{% if session.assignment %}shared{% else %}local{% endif %}"
+  data-livekit-available="{{ livekit_configured|yesno:'true,false' }}"
+  data-livekit-token-url="{% if session.assignment %}{% url 'assessments:interview_session_livekit_token' session.pk %}{% endif %}"
+>
+  <div class="studio-topbar{% if session.is_completed %} interview-report-topbar{% elif embedded_exam_interview %} interview-console-topbar{% endif %}">
+    {% if session.is_completed %}
+      {% if embedded_exam_interview %}
+        <a class="studio-back" href="#" data-return-to-exam aria-label="Return to exam"><strong class="studio-brand">prepwise<span>.</span></strong><span>← Return to exam</span></a>
+      {% elif session.scheduled_exam_id %}
+        <a class="studio-back" href="{% url 'student_exam_page' %}" aria-label="Return to exam"><strong class="studio-brand">prepwise<span>.</span></strong><span>← Return to exam</span></a>
+      {% else %}
+        <a class="studio-back" href="{% url 'assessments:home' %}" aria-label="Back to dashboard"><strong class="studio-brand">prepwise<span>.</span></strong><span>← Dashboard</span></a>
+      {% endif %}
+      <div class="studio-title">
+        <span class="studio-live-dot"></span>
+        <div><strong>Interview feedback</strong><span>{{ session.role }} · Completed report</span></div>
+      </div>
+      <div class="studio-meta"><span class="studio-status finished">Report ready</span></div>
+    {% else %}
+      {% if embedded_exam_interview %}
+        <a class="studio-back" href="#" data-return-to-exam aria-label="Return to exam"><strong class="studio-brand">prepwise<span>.</span></strong><span>← Return to exam</span></a>
+      {% else %}
+        <a class="studio-back" href="{% url 'assessments:home' %}" aria-label="Back to dashboard"><strong class="studio-brand">prepwise<span>.</span></strong><span>← Dashboard</span></a>
+      {% endif %}
+      <div class="studio-title">
+        <span class="studio-live-dot"></span>
+        <div><strong>{{ session.role }}</strong><span>AI interviewer · In progress</span></div>
+      </div>
+      <div class="studio-meta">
+        <span class="studio-timer" id="interview-timer" data-started-at="{{ session.started_at|date:'c' }}">00:00</span>
+        <span class="studio-status">In progress</span>
+        {% if not embedded_exam_interview %}<button class="interview-fullscreen-button" id="interview-fullscreen" type="button" aria-pressed="false">Enter fullscreen</button>{% endif %}
+      </div>
+      {% if embedded_exam_interview %}
+        <form method="post" class="end-interview-form interview-console-end-form">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="finish">
+          <button type="submit">End interview</button>
+        </form>
+      {% endif %}
+    {% endif %}
+  </div>
+  {% if admin_preview %}<p class="privacy-note admin-preview-note" role="status">Admin preview: this interview is saved to your admin account and does not count toward a student’s exam score.</p>{% endif %}
+  {% if not session.is_completed %}
+    <p class="interview-focus-note">
+      Fullscreen can reduce distractions, but browsers cannot prevent tab switching. {% if session.assignment %}For assigned interviews, staff may see when this tab is hidden or fullscreen is exited; these events do not affect your AI feedback.{% endif %}
+    </p>
+    <p class="interview-focus-status" id="interview-focus-status" role="status" aria-live="polite">Fullscreen is off.</p>
+    <p class="interview-focus-warning" id="interview-focus-warning" role="status" aria-live="polite" hidden></p>
+  {% endif %}
+
+  {% if session.is_completed %}
+    <section class="studio-complete interview-report-page">
+      <header class="interview-report-heading">
+        <div>
+          <p class="studio-eyebrow">INTERVIEW FEEDBACK REPORT</p>
+          <h1>Your interview debrief</h1>
+          <p class="studio-subtitle">A complete review of your responses for {{ session.role }}.</p>
+        </div>
+        <div class="interview-report-score">
+          <span>Overall score</span>
+          <strong>{{ session.evaluation_score|default_if_none:"—" }}</strong>
+          <small>out of 100</small>
+        </div>
+      </header>
+      <section class="studio-feedback">
+        <div class="feedback-mark" aria-hidden="true">✦</div>
+        <div>
+          <p class="studio-eyebrow">YOUR PERSONALIZED FEEDBACK</p>
+          {% if evaluation %}
+            <p class="interview-report-disclaimer">AI-generated practice feedback; this is not a hiring decision.</p>
+            <div class="evaluation-summary">{{ evaluation.summary|plain_markdown|linebreaks }}</div>
+            <div class="evaluation-rubric">
+              {% for criterion in evaluation.criteria %}
+                <article class="rubric-row">
+                  <div class="rubric-heading"><strong>{{ criterion.name|plain_markdown }}</strong><span>{{ criterion.score }}/5</span></div>
+                  <div class="rubric-track"><span style="width: {% widthratio criterion.score 5 100 %}%"></span></div>
+                  {% if criterion.evidence %}<p><b>Evidence:</b> {{ criterion.evidence|plain_markdown }}</p>{% endif %}
+                  {% if criterion.feedback %}<p>{{ criterion.feedback|plain_markdown }}</p>{% endif %}
+                </article>
+              {% endfor %}
+            </div>
+            {% if evaluation.role_requirements %}
+              <h2 class="evaluation-section-title">How your answers matched this role</h2>
+              <div class="evaluation-rubric role-requirements">
+                {% for requirement in evaluation.role_requirements %}
+                  <article class="rubric-row">
+                    <div class="rubric-heading"><strong>{{ requirement.requirement|plain_markdown }}</strong><span>{{ requirement.score }}/5</span></div>
+                    <span class="requirement-importance importance-{{ requirement.importance }}">{{ requirement.importance|plain_markdown }} priority</span>
+                    <div class="rubric-track"><span style="width: {% widthratio requirement.score 5 100 %}%"></span></div>
+                    {% if requirement.evidence %}<p><b>Answer evidence:</b> {{ requirement.evidence|plain_markdown }}</p>{% else %}<p>No direct answer evidence was provided for this requirement.</p>{% endif %}
+                    {% if requirement.feedback %}<p>{{ requirement.feedback|plain_markdown }}</p>{% endif %}
+                  </article>
+                {% endfor %}
+              </div>
+            {% endif %}
+            {% if evaluation.score_rationale %}
+              <div class="score-rationale"><strong>Why this score?</strong><p>{{ evaluation.score_rationale|plain_markdown|linebreaksbr }}</p></div>
+            {% endif %}
+            {% if evaluation.integrity_penalty %}
+              <div class="score-rationale integrity-penalty"><strong>Camera integrity penalty</strong><p>{{ evaluation.face_violation_count }} multiple-face event(s) detected: {{ evaluation.integrity_penalty }} points deducted (maximum 20).</p></div>
+            {% endif %}
+            {% if evaluation.strengths %}
+              <h2 class="evaluation-section-title">Strengths</h2>
+              <ul class="evaluation-list">{% for item in evaluation.strengths %}<li>{{ item|plain_markdown }}</li>{% endfor %}</ul>
+            {% endif %}
+            {% if evaluation.improvements %}
+              <h2 class="evaluation-section-title">Areas to improve</h2>
+              <ul class="evaluation-list">{% for item in evaluation.improvements %}<li>{{ item|plain_markdown }}</li>{% endfor %}</ul>
+            {% endif %}
+            {% if evaluation.next_step %}<div class="evaluation-next-step"><strong>Suggested next step</strong><p>{{ evaluation.next_step|plain_markdown|linebreaksbr }}</p></div>{% endif %}
+          {% elif session.feedback %}
+            <div class="prose">{{ session.feedback|linebreaksbr }}</div>
+          {% else %}
+            <p class="interview-report-unavailable">Detailed feedback is not available for this interview.</p>
+          {% endif %}
+        </div>
+      </section>
+      {% if session.scheduled_exam_id or session.pre_assessment_id %}
+        {% if embedded_exam_interview %}
+          <a class="studio-back-button" href="#" data-return-to-exam>Return to exam <span aria-hidden="true">→</span></a>
+        {% else %}
+          <a class="studio-back-button" href="{% url 'student_exam_page' %}">Return to exam <span aria-hidden="true">→</span></a>
+        {% endif %}
+      {% else %}
+        <a class="studio-back-button" href="{% url 'assessments:home' %}">Back to dashboard <span aria-hidden="true">→</span></a>
+      {% endif %}
+    </section>
+  {% else %}
+    {% if embedded_exam_interview %}
+      <main class="interview-console" aria-label="AI interview console">
+        <section class="interview-console-main">
+          <section class="interview-console-question" aria-label="Current interview question">
+            <div class="interview-console-question-avatar">
+              <img src="{% static 'images/Aura.png' %}?v=20261119" alt="">
+              <span class="exam-interviewer-live"><i></i></span>
+            </div>
+            <div class="interview-console-question-copy">
+              <div class="interview-console-question-meta">
+                <span class="exam-interviewer-live"><i></i> AI INTERVIEWER</span>
+                <span>QUESTION {{ session.questions_asked }} / {{ session.question_limit }}</span>
+              </div>
+              <div class="current-question" id="current-question">
+                {% if last_interviewer_message %}{{ last_interviewer_message.content|plain_markdown|linebreaksbr }}{% endif %}
+              </div>
+              <div class="interview-console-question-progress" role="progressbar" aria-label="Interview questions asked" aria-valuemin="0" aria-valuemax="{{ session.question_limit }}" aria-valuenow="{{ session.questions_asked }}">
+                <span style="width: {% widthratio session.questions_asked session.question_limit 100 %}%"></span>
+              </div>
+            </div>
+            <button class="audio-button" id="speak-question" type="button" aria-label="Read the current question aloud">▶ <span>Hear question</span></button>
+          </section>
+
+          <section class="interview-console-camera" aria-label="Your camera preview">
+            <div class="candidate-stage" id="candidate-stage">
+              <video id="candidate-video" autoplay muted playsinline aria-label="Your local camera preview" hidden></video>
+              <div class="camera-placeholder" id="camera-placeholder">
+                <span class="exam-camera-placeholder-icon" aria-hidden="true">▣</span>
+                <strong>Camera is off</strong>
+                <span>Your preview stays on this device and is not recorded.</span>
+              </div>
+              <span class="camera-local-badge" id="camera-sharing-badge">Only visible to you</span>
+              <span class="interview-console-you-badge"><i></i> YOU · LIVE PREVIEW</span>
+              <button class="camera-toggle" id="camera-toggle" type="button" aria-pressed="false">
+                <span aria-hidden="true">▣</span> Turn on camera
+              </button>
+            </div>
+            <p class="camera-status visually-hidden" id="camera-status" role="status" aria-live="polite"></p>
+            <p class="exam-camera-privacy">Camera is optional. Video remains on this device and is not uploaded.</p>
+          </section>
+
+          <section class="interview-console-signals" aria-label="Live interview signals">
+            <div class="interview-console-signals-heading">
+              <strong>LIVE SIGNALS</strong>
+              <span>Objective indicators from your browser and transcript</span>
+            </div>
+            <div class="interview-console-signals-grid">
+              <article><span>MICROPHONE</span><strong id="interview-mic-signal">Ready</strong></article>
+              <article><span>VOICE PACE · APPROX.</span><strong id="interview-pace-signal">—</strong></article>
+              <article><span>TRANSCRIPT FILLERS</span><strong id="interview-filler-signal">0</strong></article>
+              <article><span>TRANSCRIPT</span><strong id="interview-word-count">0 words</strong></article>
+              <article><span>CAMERA PREVIEW</span><strong id="interview-camera-signal">Off · local</strong></article>
+              <article><span>ANSWER STATUS</span><strong id="interview-response-signal">Waiting</strong></article>
+            </div>
+          </section>
+        </section>
+
+        <aside class="interview-console-side">
+          <section class="interview-console-answer">
+            <header>
+              <div><strong>YOUR ANSWER</strong><span>(editable live transcript)</span></div>
+              <span class="interview-console-live-badge" id="interview-transcript-state">READY</span>
+            </header>
+            <div class="interview-console-current">
+              <span>CURRENT QUESTION {{ session.questions_asked }}:</span>
+              <p>{% if last_interviewer_message %}{{ last_interviewer_message.content|plain_markdown|linebreaksbr }}{% endif %}</p>
+            </div>
+            {% if awaiting_ai_reply %}
+              <p class="studio-retry-copy">
+                {% if retrying_evaluation %}
+                  Your final answer is saved, but evaluation didn’t finish.
+                {% else %}
+                  Your answer is saved. The interviewer didn’t respond, so you can retry.
+                {% endif %}
+                {% if retry_after_seconds %} Wait for the retry countdown before trying again.{% endif %}
+              </p>
+              <form method="post" class="studio-retry-form" id="interview-retry-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="retry">
+                <button class="studio-submit" type="submit" data-retry-after="{{ retry_after_seconds }}"{% if retry_after_seconds %} disabled{% endif %}>{% if retrying_evaluation %}Retry evaluation{% else %}Retry interviewer response{% endif %} <span aria-hidden="true">↻</span></button>
+              </form>
+              <p class="visually-hidden" id="voice-status" role="status" aria-live="polite"></p>
+            {% else %}
+              <form method="post" class="studio-answer-form interview-console-answer-form" id="interview-answer-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="answer">
+                <label class="visually-hidden" for="answer">Your answer</label>
+                <textarea id="answer" name="answer" rows="6" maxlength="10000" placeholder="Listening to your response… or start typing below." aria-describedby="transcription-help" required></textarea>
+                <p id="transcription-help" class="transcription-help">Speech recognition runs in your browser. Review and edit the transcript before submitting.</p>
+                <p class="interview-console-voice-status" id="voice-status" role="status" aria-live="polite">Type an answer or start voice transcription.</p>
+                <div class="interview-console-answer-tools">
+                  <button class="mic-button" id="record-answer" type="button" aria-pressed="false"><span aria-hidden="true">●</span> <span class="mic-label">Answer by voice</span></button>
+                  <label class="transcription-language" for="recognition-language">
+                    <span>Language</span>
+                    <select id="recognition-language">
+                      <option value="en-IN" selected>English (India)</option>
+                      <option value="en-US">English (US)</option>
+                      <option value="en-GB">English (UK)</option>
+                      <option value="hi-IN">Hindi (India)</option>
+                      <option value="ta-IN">Tamil (India)</option>
+                      <option value="te-IN">Telugu (India)</option>
+                    </select>
+                  </label>
+                  <button class="voice-mode-button" id="voice-mode" type="button" aria-pressed="false"><span class="voice-mode-icon" aria-hidden="true">◖</span><span><strong>Voice mode</strong></span></button>
+                </div>
+              </form>
+              <form method="post" class="interview-console-skip-form" id="skip-interview-question">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="skip">
+              </form>
+            {% endif %}
+          </section>
+
+          <section class="interview-console-progress-card">
+            <div class="interview-console-progress-heading">
+              <strong>INTERVIEW PROGRESS</strong>
+              <span>{{ session.questions_asked }} / {{ session.question_limit }}</span>
+            </div>
+            <div class="interview-console-progress-row">
+              <div class="interview-console-progress-ring" aria-label="{{ session.questions_asked }} of {{ session.question_limit }} questions asked">
+                <strong>{% widthratio session.questions_asked session.question_limit 100 %}%</strong>
+              </div>
+              <div class="interview-console-question-list">
+                {% for question_number in question_numbers %}
+                  <span class="{% if question_number < session.questions_asked %}is-complete{% elif question_number == session.questions_asked %}is-current{% endif %}"><i></i> Question {{ question_number }}</span>
+                {% endfor %}
+              </div>
+            </div>
+          </section>
+          <p class="interview-console-privacy">Pace and filler counts are approximate and transcript-derived. Camera status is local. Confidence, eye contact, emotion, and answer quality are not measured live.</p>
+        </aside>
+      </main>
+      <div class="interview-console-bottom" role="toolbar" aria-label="Interview controls">
+        {% if awaiting_ai_reply %}
+          <button class="interview-console-next" type="submit" form="interview-retry-form">{% if retrying_evaluation %}Retry evaluation{% else %}Retry interviewer response{% endif %}</button>
+        {% else %}
+          <button class="interview-console-pause" id="interview-pause" type="button" aria-pressed="false">Ⅱ <span>Pause interview</span></button>
+          <button class="interview-console-skip" type="submit" form="skip-interview-question">Skip question</button>
+          <button class="interview-console-next" type="submit" form="interview-answer-form">Submit &amp; Next <span aria-hidden="true">→</span></button>
+        {% endif %}
+      </div>
+    {% else %}
+    <div class="studio-layout">
+      <main class="studio-main">
+        <section class="studio-stage" aria-label="Virtual interview room">
+          <div class="interviewer-stage">
+            <div class="stage-topline">
+              <span class="stage-pill"><span class="studio-live-dot"></span> AI INTERVIEWER</span>
+              <span class="stage-context">{{ session.questions_asked }} of {{ session.question_limit }} questions</span>
+            </div>
+            <div class="interviewer-avatar" aria-hidden="true">
+              <img class="aura-avatar" src="{% static 'images/Aura.png' %}?v=20261119" alt="">
+              <div class="avatar-caption">Aura · Your AI interviewer</div>
+            </div>
+            <div class="question-area">
+              <p class="studio-eyebrow">CURRENT QUESTION</p>
+              <div class="current-question" id="current-question">
+                {% if last_interviewer_message %}{{ last_interviewer_message.content|plain_markdown|linebreaksbr }}{% endif %}
+              </div>
+              <div class="question-audio">
+                <button class="audio-button" id="speak-question" type="button" aria-label="Read the current question aloud">
+                  <span aria-hidden="true">▶</span> Hear question
+                </button>
+                <span class="muted small" id="voice-status" role="status" aria-live="polite">Your AI interviewer is ready.</span>
+              </div>
+            </div>
+          </div>
+          <div class="candidate-monitoring-panel">
+            <div class="candidate-stage" id="candidate-stage">
+              <video id="candidate-video" autoplay muted playsinline aria-label="{% if session.assignment %}Camera feed shared with the interview administrator{% else %}Your local camera preview{% endif %}" hidden></video>
+              <div class="camera-placeholder" id="camera-placeholder">
+                <div class="candidate-avatar">{{ user.email|first|upper }}</div>
+                <strong>{{ user.get_full_name|default:user.email }}</strong>
+                <span>{% if session.assignment %}Starting required camera…{% else %}Your camera is off{% endif %}</span>
+              </div>
+              <div class="candidate-label"><span class="studio-live-dot muted-dot"></span> YOU</div>
+              <span class="camera-local-badge" id="camera-sharing-badge">{% if session.assignment %}Not shared{% else %}Only visible to you{% endif %}</span>
+              <button class="camera-toggle" id="camera-toggle" type="button" aria-pressed="false" hidden {% if session.assignment and not livekit_configured %}disabled{% endif %}>
+                <span aria-hidden="true">▣</span> {% if session.assignment %}Camera required · starting automatically{% else %}Turn on camera{% endif %}
+              </button>
+              <p class="camera-status visually-hidden" id="camera-status" role="status" aria-live="polite"></p>
+            </div>
+            {% if session.assignment %}
+              <input id="camera-consent" type="checkbox" checked disabled hidden>
+              {% if not livekit_configured %}<p class="camera-config-note">Live camera monitoring is not configured. You can continue your interview without sharing video.</p>{% endif %}
+            {% endif %}
+          </div>
+        </section>
+
+        {% if not awaiting_ai_reply %}
+          <section class="studio-controls" aria-label="Interview controls">
+            <div class="controls-left">
+              <button class="voice-mode-button" id="voice-mode" type="button" aria-pressed="false">
+                <span class="voice-mode-icon" aria-hidden="true">◖</span>
+                <span><strong>Voice mode</strong><small>Speak with your interviewer</small></span>
+                <span class="toggle-track" aria-hidden="true"><i></i></span>
+              </button>
+              <button class="mic-button" id="record-answer" type="button" aria-pressed="false">
+                <span aria-hidden="true">●</span> <span class="mic-label">Answer by voice</span>
+              </button>
+              <label class="transcription-language" for="recognition-language">
+                <span>Transcription language</span>
+                <select id="recognition-language" aria-describedby="transcription-help">
+                  <option value="en-IN" selected>English (India)</option>
+                  <option value="en-US">English (US)</option>
+                  <option value="en-GB">English (UK)</option>
+                  <option value="hi-IN">Hindi (India)</option>
+                  <option value="ta-IN">Tamil (India)</option>
+                  <option value="te-IN">Telugu (India)</option>
+                </select>
+              </label>
+            </div>
+            <span class="muted small control-hint">Or type your answer below</span>
+          </section>
+        {% endif %}
+
+        <section class="reply-card studio-reply">
+          {% if awaiting_ai_reply %}
+            <p class="studio-retry-copy">
+              {% if retrying_evaluation %}
+                Your final answer is saved, but evaluation didn’t finish.
+              {% else %}
+                Your answer is saved. The interviewer didn’t respond, so you can retry.
+              {% endif %}
+              {% if retry_after_seconds %} Wait for the retry countdown before trying again.{% endif %}
+            </p>
+            <form method="post" class="studio-retry-form">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="retry">
+              <button class="studio-submit" type="submit" data-retry-after="{{ retry_after_seconds }}"{% if retry_after_seconds %} disabled{% endif %}>{% if retrying_evaluation %}Retry evaluation{% else %}Retry interviewer response{% endif %} <span aria-hidden="true">↻</span></button>
+            </form>
+          {% else %}
+            <form method="post" class="studio-answer-form">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="answer">
+              <label for="answer">Your answer</label>
+              <textarea id="answer" name="answer" rows="3" maxlength="10000" placeholder="Take a moment to think, then type or dictate your answer…" required></textarea>
+              <p id="transcription-help" class="transcription-help">Voice transcription is a draft and may mishear names, numbers, or technical terms. Review and edit it before sending.</p>
+              <div class="reply-actions">
+                <span class="muted small">You can edit your voice transcript before sending.</span>
+                <button class="studio-submit" type="submit">Send answer <span aria-hidden="true">→</span></button>
+              </div>
+            </form>
+          {% endif %}
+        </section>
+
+        <form method="post" class="end-interview-form">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="finish">
+          <span class="muted small">Ready to wrap up?</span>
+          <button type="submit">End interview and get feedback</button>
+        </form>
+        {% if session.assignment %}
+          <p class="privacy-note studio-privacy">Sharing video is optional and requires your consent above. When shared, the assigned administrator can see live video; it is not recorded, and no camera audio is sent. Your interview text is processed by Groq for interviewer responses, evaluation, and optional advisory follow-up notes shown to staff. AI notes are not misconduct findings or hiring decisions.</p>
+        {% else %}
+          <p class="privacy-note studio-privacy">Your camera preview stays in your browser and is not recorded or uploaded. Voice answers are transcribed by browser speech recognition; only the editable text transcript is sent to this app.</p>
+        {% endif %}
+      </main>
+
+      <aside class="studio-sidebar">
+        <section class="sidebar-card">
+          <div class="sidebar-heading"><div><p class="studio-eyebrow">INTERVIEW PLAN</p><h2>Your session</h2></div><span class="plan-icon" aria-hidden="true">✳</span></div>
+          <div class="plan-role"><span class="plan-role-icon" aria-hidden="true">↗</span><div><strong>{{ session.role }}</strong><small>Target role</small></div></div>
+          <div class="plan-divider"></div>
+          <div class="plan-fact"><span class="fact-icon" aria-hidden="true">▤</span><span>Core-role questions based on the job requirements</span></div>
+          <div class="plan-fact"><span class="fact-icon" aria-hidden="true">◎</span><span>Matched to the job description</span></div>
+        </section>
+
+        <section class="sidebar-card conversation-card">
+          <div class="sidebar-heading"><div><p class="studio-eyebrow">SESSION NOTES</p><h2>Conversation</h2></div><span class="message-count">{{ session.questions_asked }}/{{ session.question_limit }}</span></div>
+          <div class="conversation-history">
+            {% for message in session.messages.all %}
+              <article class="history-message {% if message.speaker == 'candidate' %}history-candidate{% endif %}">
+                <span class="history-speaker">{% if message.speaker == "candidate" %}YOU{% else %}INTERVIEWER{% endif %}</span>
+                <p>{{ message.content|truncatewords:22 }}</p>
+              </article>
+            {% endfor %}
+          </div>
+          <p class="history-footnote">Your answers are saved in this interview.</p>
+        </section>
+
+        <div class="studio-tip"><span aria-hidden="true">✦</span><p><strong>A quick tip</strong> Take a breath and use a specific example. You can ask for a question to be repeated at any time.</p></div>
+      </aside>
+    </div>
+    {% endif %}
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+  {% if not session.is_completed %}
+    {% if session.assignment and livekit_configured %}<script src="{% static 'assessments/livekit-client.bundle.js' %}" defer></script>{% endif %}
+    {% if session.assignment %}<script src="{% static 'assessments/face-detector.bundle.js' %}" defer></script>{% endif %}
+    <script src="{% static 'assessments/speech_voice.js' %}?v=20261211-shared-indian-voice" defer></script>
+    <script src="{% static 'assessments/voice_interview.js' %}?v=20261211-shared-indian-voice" defer></script>
+  {% endif %}
+  <script src="{% static 'assessments/interview_room.js' %}?v=20261211-live-signals" defer></script>
+{% endblock %}

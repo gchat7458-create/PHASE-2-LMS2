@@ -33,6 +33,13 @@ class ExamQuestionForm(forms.ModelForm):
         model = ExamQuestion
         exclude = ["exam"]
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["voice_response_language"].required = False
+
+    def clean_voice_response_language(self):
+        return self.cleaned_data.get("voice_response_language") or "en-IN"
+
     def clean(self):
         cleaned = super().clean()
 
@@ -105,6 +112,38 @@ class ExamQuestionForm(forms.ModelForm):
                 raise ValidationError(
                     "Minimum characters must be a positive integer."
                 )
+        elif qtype == "VOICE":
+            min_chars = cleaned.get("min_characters")
+            if min_chars is None or min_chars < 1:
+                raise ValidationError(
+                    "Minimum characters must be a positive integer."
+                )
+            rubric = (cleaned.get("voice_response_rubric") or "").strip()
+            if not rubric:
+                raise ValidationError(
+                    "Add grading criteria for the voice response question."
+                )
+            cleaned["voice_response_rubric"] = rubric
+            cleaned["negative_mark"] = 0
+        elif qtype == "AI_INTERVIEW":
+            focus = (cleaned.get("question_text") or "").strip()
+            role = cleaned.get("ai_interview_role")
+            job_description = cleaned.get("ai_interview_job_description")
+            question_limit = cleaned.get("ai_interview_question_limit")
+            if not focus:
+                raise ValidationError("Enter the interview focus or instructions.")
+            if not role:
+                raise ValidationError("Enter the AI interview role.")
+            if not job_description:
+                raise ValidationError("Enter the AI interview job description.")
+            if len(job_description) > 12000:
+                raise ValidationError(
+                    "Keep the AI interview job description under 12,000 characters."
+                )
+            if not question_limit or not 1 <= question_limit <= 20:
+                raise ValidationError("AI interview question limit must be from 1 to 20.")
+            cleaned["question_text"] = focus
+            cleaned["negative_mark"] = 0
 
         return cleaned
 

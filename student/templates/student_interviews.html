@@ -1,0 +1,81 @@
+{% extends 'student_base.html' %}
+{% load static exam_tags %}
+
+{% block title %}My Interviews{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/student_interviews.css' %}?v=20261121-my-interviews">
+{% endblock %}
+
+{% block content %}
+<section class="student-interviews-page">
+  <header class="student-interviews-header">
+    <div>
+      <p class="student-interviews-eyebrow">PREPWISE · AI PRACTICE</p>
+      <h1>My Interviews</h1>
+      <p>Continue an assigned interview or open its full feedback report.</p>
+    </div>
+    <span class="student-interviews-count">{{ assigned_interviews|length }} assigned</span>
+  </header>
+
+  {% if assigned_interviews %}
+    <div class="student-interviews-grid">
+      {% for item in assigned_interviews %}
+        <article class="student-interview-card">
+          <div class="student-interview-card-heading">
+            <div>
+              <span class="student-interview-label">ASSIGNED INTERVIEW</span>
+              <h2>{{ item.assignment.title }}</h2>
+            </div>
+            {% if item.session %}
+              {% if item.session.is_completed %}
+                <span class="student-interview-status completed">Completed · {{ item.session.evaluation_score|default_if_none:"—" }}/100</span>
+              {% else %}
+                <span class="student-interview-status in-progress">In progress</span>
+              {% endif %}
+            {% elif item.assignment.is_active %}
+              <span class="student-interview-status ready">Ready to start</span>
+            {% else %}
+              <span class="student-interview-status paused">Paused</span>
+            {% endif %}
+          </div>
+
+          <div class="student-interview-meta">
+            <div><span>Role</span><strong>{{ item.assignment.role }}</strong></div>
+            <div><span>Questions</span><strong>{{ item.assignment.question_limit }}</strong></div>
+          </div>
+
+          {% if item.assignment.job_description %}
+            <details class="student-interview-description">
+              <summary>View role description</summary>
+              <p>{{ item.assignment.job_description|plain_markdown|truncatewords:60 }}</p>
+            </details>
+          {% endif %}
+
+          <div class="student-interview-card-footer">
+            {% if item.session %}
+              <a class="student-interview-action" href="{% url 'assessments:interview_detail' item.session.pk %}">
+                {% if item.session.is_completed %}View feedback report{% else %}Continue interview{% endif %}
+                <span aria-hidden="true">→</span>
+              </a>
+            {% elif item.assignment.is_active %}
+              <a class="student-interview-action" href="{% url 'assessments:assigned_interview_start' item.assignment.pk %}">
+                Start interview <span aria-hidden="true">→</span>
+              </a>
+            {% else %}
+              <span class="student-interview-unavailable">This interview is currently unavailable.</span>
+            {% endif %}
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="student-interviews-empty">
+      <span class="student-interviews-empty-icon" aria-hidden="true">✦</span>
+      <h2>No interviews assigned yet</h2>
+      <p>When an interview is assigned to you, it will appear here with its status and feedback report.</p>
+      <a href="{% url 'student_home_page' %}">Back to dashboard</a>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

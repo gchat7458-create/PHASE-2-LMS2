@@ -1,5 +1,6 @@
 import uuid
 from django.db import models
+from django.core.validators import MaxValueValidator, MinValueValidator
 from college.models import College, Course  # OK Corrected
 from users.models import  User  # OK Corrected
 from material.models import Domain  # if your Domain model is here
@@ -31,11 +32,21 @@ class ExamQuestion(models.Model):
         ('MCQ', 'MCQ'),
         ('TF', 'TrueFalse'),
         ('Code', 'Coding'),
-        ('DESC', 'Descriptive')
+        ('DESC', 'Descriptive'),
+        ('AI_INTERVIEW', 'AI Interview'),
+        ('VOICE', 'Voice Response'),
+    ]
+    VOICE_RESPONSE_LANGUAGES = [
+        ("en-IN", "English (India)"),
+        ("en-US", "English (United States)"),
+        ("en-GB", "English (United Kingdom)"),
+        ("hi-IN", "Hindi (India)"),
+        ("ta-IN", "Tamil (India)"),
+        ("te-IN", "Telugu (India)"),
     ]
     exam = models.ForeignKey(Exam, on_delete=models.CASCADE)
     question_text = models.TextField()
-    type = models.CharField(max_length=10, choices=QUESTION_TYPES)
+    type = models.CharField(max_length=20, choices=QUESTION_TYPES)
     section_tag = models.CharField(
         max_length=100,
         blank=True,
@@ -60,6 +71,25 @@ class ExamQuestion(models.Model):
     # For Descriptive
     expected_keywords = models.JSONField(blank=True, null=True)
     min_characters = models.IntegerField(blank=True, null=True)
+    ai_interview_role = models.CharField(max_length=160, blank=True, default="")
+    ai_interview_job_description = models.TextField(blank=True, default="")
+    ai_interview_question_limit = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(20)],
+        help_text="Maximum AI interviewer questions, including the opening question.",
+    )
+    voice_response_language = models.CharField(
+        max_length=10,
+        choices=VOICE_RESPONSE_LANGUAGES,
+        default="en-IN",
+        help_text="Language used for speaking the prompt and transcribing a voice response.",
+    )
+    voice_response_rubric = models.TextField(
+        blank=True,
+        default="",
+        help_text="Instructor-provided criteria used to evaluate a voice response transcript.",
+    )
 
 
 

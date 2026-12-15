@@ -16,8 +16,12 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
 <link rel="stylesheet" href="{% static 'css/exam.css' %}?v=4.1">
 <link rel="stylesheet" href="{% static 'css/practice_test.css' %}?v=3.0">
+<<<<<<< HEAD
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
 <link rel="stylesheet" href="{% static 'css/exam_compiler.css' %}?v=3.12">
+=======
+<link rel="stylesheet" href="{% static 'css/exam_compiler.css' %}?v=3.0">
+>>>>>>> origin/my-lms-contribution
 {% endblock %}
 
 {% block content %}
@@ -67,6 +71,7 @@
 
 {% block extra_script %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js" integrity="sha384-DhxhYObIMeMNGyAG7iK11OHzBIKyEIeRL0ad1iFPAOwZB8iirUlTT0O/WJJUk8+o" crossorigin="anonymous"></script>
+<<<<<<< HEAD
 <<<<<<< Updated upstream
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/selection/active-line.min.js"></script>
@@ -85,4 +90,11 @@
 <script src="{% static 'js/exam_compiler.js' %}?v=2.8" nonce="{{ request.csp_nonce }}"></script>
 <script src="{% static 'js/practice_test.js' %}?v=4.0" nonce="{{ request.csp_nonce }}"></script>
 >>>>>>> Stashed changes
+=======
+{% if college_features and not college_features.enable_compiler %}
+<script nonce="{{ request.csp_nonce }}">window.COLLEGE_COMPILER_DISABLED = true;</script>
+{% endif %}
+<script src="{% static 'js/exam_compiler.js' %}?v=3.0" nonce="{{ request.csp_nonce }}"></script>
+<script src="{% static 'js/practice_test.js' %}?v=4.1" nonce="{{ request.csp_nonce }}"></script>
+>>>>>>> origin/my-lms-contribution
 {% endblock %}

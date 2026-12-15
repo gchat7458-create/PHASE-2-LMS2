@@ -36,6 +36,8 @@ urlpatterns = [
     path("admin/register/", admin_registration, name="admin_registration"),
     path("admin/register/student-template/", views.admin_download_student_template, name="admin_download_student_template"),
     path("admin/assessment/", views.admin_assessment_page, name="admin_assessment_page"),
+    path("admin/api/assessment/ai-interviews/", views.admin_ai_interviews_api, name="admin_ai_interviews_api"),
+    path("admin/api/assessment/ai-interviews/<int:assignment_id>/", views.admin_ai_interview_detail_api, name="admin_ai_interview_detail_api"),
     path("admin/materials/", views.admin_material_page, name="admin_material_page"),
     path("admin/trainer/", views.admin_trainer_page, name="admin_trainer"),
     

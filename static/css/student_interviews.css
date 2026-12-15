@@ -1,0 +1,249 @@
+.student-interviews-page {
+  width: min(1200px, calc(100% - 48px));
+  margin: 28px auto 48px;
+}
+
+.student-interviews-header {
+  margin-bottom: 22px;
+  padding: clamp(20px, 3vw, 32px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  border: 1px solid #d6e8dc;
+  border-radius: 16px;
+  background: linear-gradient(115deg, #edf7f1 0%, #fff 75%);
+}
+
+.student-interviews-eyebrow,
+.student-interview-label {
+  margin: 0;
+  color: #0f7a41;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.student-interviews-header h1 {
+  margin: 7px 0;
+  color: #17392a;
+  font-size: clamp(26px, 3vw, 34px);
+}
+
+.student-interviews-header p:last-child {
+  margin: 0;
+  color: #687879;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.student-interviews-count {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border: 1px solid #cfe2d4;
+  border-radius: 999px;
+  background: #fff;
+  color: #0b5b30;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.student-interviews-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 16px;
+}
+
+.student-interview-card {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid #dce8df;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 8px 22px rgba(25, 68, 42, 0.05);
+}
+
+.student-interview-card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.student-interview-card-heading h2 {
+  margin: 6px 0 0;
+  color: #21392b;
+  font-size: 18px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.student-interview-status {
+  flex: 0 0 auto;
+  padding: 6px 9px;
+  border: 1px solid #d8e6dc;
+  border-radius: 999px;
+  background: #f5f8f6;
+  color: #52665a;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.student-interview-status.completed,
+.student-interview-status.ready {
+  border-color: #cce5d4;
+  background: #edf7f1;
+  color: #0b5b30;
+}
+
+.student-interview-status.in-progress {
+  border-color: #e8dfb5;
+  background: #fff9e8;
+  color: #866a15;
+}
+
+.student-interview-status.paused {
+  border-color: #e3e7e5;
+  background: #f5f6f6;
+  color: #687879;
+}
+
+.student-interview-meta {
+  margin-top: 18px;
+  padding: 13px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+  border-top: 1px solid #edf1ee;
+  border-bottom: 1px solid #edf1ee;
+}
+
+.student-interview-meta div {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.student-interview-meta span {
+  color: #748179;
+  font-size: 10px;
+}
+
+.student-interview-meta strong {
+  color: #31483a;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.student-interview-description {
+  margin-top: 12px;
+  color: #64746a;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.student-interview-description summary {
+  color: #0f7a41;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.student-interview-description p {
+  margin: 8px 0 0;
+  white-space: pre-line;
+}
+
+.student-interview-card-footer {
+  min-height: 44px;
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.student-interview-action {
+  min-height: 40px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 8px;
+  background: #008037;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.student-interview-action:hover {
+  background: #00662c;
+  color: #fff;
+}
+
+.student-interview-unavailable {
+  color: #687879;
+  font-size: 11px;
+}
+
+.student-interviews-empty {
+  padding: clamp(32px, 7vw, 72px) 22px;
+  border: 1px dashed #cfe2d4;
+  border-radius: 16px;
+  background: #fbfdfb;
+  text-align: center;
+}
+
+.student-interviews-empty-icon {
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 14px;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  background: #edf7f1;
+  color: #0f7a41;
+  font-size: 20px;
+}
+
+.student-interviews-empty h2 {
+  margin: 0 0 8px;
+  color: #21392b;
+  font-size: 20px;
+}
+
+.student-interviews-empty p {
+  max-width: 520px;
+  margin: 0 auto 18px;
+  color: #687879;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.student-interviews-empty a {
+  color: #0f7a41;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+@media (max-width: 600px) {
+  .student-interviews-page {
+    width: calc(100% - 28px);
+    margin: 18px auto 32px;
+  }
+
+  .student-interviews-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .student-interview-card {
+    padding: 16px;
+  }
+
+  .student-interview-card-heading {
+    flex-direction: column;
+  }
+}

@@ -1,0 +1,110 @@
+{% extends interview_base_template %}
+{% load static exam_tags %}
+{% block title %}New interview · Prepwise{% endblock %}
+{% block prepwise_content %}
+{% if not embedded_exam_interview %}
+<a class="back-link" href="{% if exam_ai_interview %}{% url 'student_exam_page' %}{% else %}{% url 'assessments:home' %}{% endif %}">{% if exam_ai_interview %}← Return to exam{% else %}← Dashboard{% endif %}</a>
+{% endif %}
+<section class="form-card interview-setup{% if embedded_exam_interview %} interview-setup-embedded{% endif %}">
+  <header class="interview-setup-header">
+    <div class="interview-setup-heading">
+      <span class="interview-setup-mark" aria-hidden="true">AI</span>
+      <div>
+        <p class="eyebrow"><span class="interview-setup-live-dot" aria-hidden="true"></span>{% if exam_ai_interview or assignment %}ASSIGNED INTERVIEW{% else %}PERSONALIZED AI INTERVIEW{% endif %}</p>
+        <h1>{% if exam_ai_interview %}Prepare for {{ exam_assignment_role }}.{% elif assignment %}Prepare for {{ assignment.title }}.{% else %}Let’s make this about you.{% endif %}</h1>
+      </div>
+    </div>
+    {% if exam_ai_interview or assignment %}
+      <div class="interview-setup-question-count" aria-label="Maximum interview questions">
+        <strong>{% if exam_ai_interview %}{{ interview_question_limit|default:exam_question.ai_interview_question_limit|default:6 }}{% else %}{{ interview_question_limit|default:assignment.question_limit }}{% endif %}</strong>
+        <span>questions<br>maximum</span>
+      </div>
+    {% endif %}
+  </header>
+  <p class="muted interview-setup-intro">{% if admin_preview %}Preview up to {{ interview_question_limit|default:exam_question.ai_interview_question_limit|default:6 }} interview questions for {{ exam_assignment_role }}. This preview is not submitted as a candidate’s exam result.{% elif exam_ai_interview %}Your interviewer will ask up to {{ interview_question_limit|default:exam_question.ai_interview_question_limit|default:6 }} questions for {{ exam_assignment_role }}, based on the assigned job description. Complete the interview and return here to submit your exam.{% elif assignment %}Your interviewer will ask up to {{ assignment.question_limit }} questions for {{ assignment.role }}, including HR-style role-fit and workplace-behavior questions alongside role skills, real work scenarios, and project deep-dives. Technical questions are tailored for technical roles; non-technical roles are assessed on their own domain knowledge, tools, and responsibilities.{% else %}Add the job description and your resume. Your AI interviewer will include HR-style role-fit and workplace-behavior questions for technical and non-technical roles, alongside practical role-specific questions, realistic work scenarios, project deep-dives, and a tailored debrief.{% endif %}</p>
+  {% if exam_ai_interview %}
+    {% with mix_limit=interview_question_limit|default:exam_question.ai_interview_question_limit|default:6 %}
+      {% widthratio mix_limit 5 2 as calculated_hr_count %}
+      {% widthratio mix_limit 5 3 as calculated_role_count %}
+      <div class="interview-setup-mix" role="note" aria-label="Interview question mix">
+        <span class="interview-setup-mix-label">QUESTION MIX</span>
+        <div class="interview-setup-mix-items">
+          <span><strong>{% if interview_hr_question_count or mix_limit == 1 %}{{ interview_hr_question_count|default:1 }}{% else %}{{ calculated_hr_count }}{% endif %}</strong> HR &amp; behavioral</span>
+          <span class="interview-setup-mix-plus" aria-hidden="true">+</span>
+          <span><strong>{% if interview_role_question_count or mix_limit == 1 %}{{ interview_role_question_count|default:0 }}{% else %}{{ calculated_role_count }}{% endif %}</strong> role-focused</span>
+        </div>
+      </div>
+    {% endwith %}
+  {% elif assignment %}
+    {% with mix_limit=interview_question_limit|default:assignment.question_limit %}
+      {% widthratio mix_limit 5 2 as calculated_hr_count %}
+      {% widthratio mix_limit 5 3 as calculated_role_count %}
+      <div class="interview-setup-mix" role="note" aria-label="Interview question mix">
+        <span class="interview-setup-mix-label">QUESTION MIX</span>
+        <div class="interview-setup-mix-items">
+          <span><strong>{% if interview_hr_question_count or mix_limit == 1 %}{{ interview_hr_question_count|default:1 }}{% else %}{{ calculated_hr_count }}{% endif %}</strong> HR &amp; behavioral</span>
+          <span class="interview-setup-mix-plus" aria-hidden="true">+</span>
+          <span><strong>{% if interview_role_question_count or mix_limit == 1 %}{{ interview_role_question_count|default:0 }}{% else %}{{ calculated_role_count }}{% endif %}</strong> role-focused</span>
+        </div>
+      </div>
+    {% endwith %}
+  {% endif %}
+  {% if admin_preview %}<p class="privacy-note admin-preview-note" role="status">Admin preview: this interview is saved to your admin account and does not count toward a student’s exam score.</p>{% endif %}
+  <form
+    method="post"
+    enctype="multipart/form-data"
+    class="stack-form"
+    {% if embedded_exam_interview %}
+      data-exam-ai-interview-file-picker
+      data-scheduled-exam-id="{% if exam_scheduled %}{{ exam_scheduled.pk }}{% else %}{{ pre_assessment.pk }}{% endif %}"
+      data-question-id="{{ exam_question.pk }}"
+    {% endif %}
+  >
+    {% csrf_token %}
+    {% if exam_ai_interview %}
+      <label for="role">Job title</label>
+      <input id="role" value="{{ exam_assignment_role }}" disabled>
+      <label for="interview_focus">Interview focus</label>
+      <textarea id="interview_focus" rows="3" disabled>{{ exam_question.question_text }}</textarea>
+      <label for="job_description">Assigned job description</label>
+      <textarea id="job_description" rows="7" disabled>{{ exam_assignment_job_description|plain_markdown }}</textarea>
+    {% elif assignment %}
+      <label for="role">Job title</label>
+      <input id="role" value="{{ assignment.role }}" disabled>
+      <label for="job_description">Assigned job description</label>
+      <textarea id="job_description" rows="7" disabled>{{ assignment.job_description|plain_markdown }}</textarea>
+    {% else %}
+      <label for="role">Job title</label>
+      <input id="role" name="role" maxlength="160" placeholder="e.g. Product Designer" required value="{{ request.POST.role }}">
+      <label for="job_description">Job description</label>
+      <textarea id="job_description" name="job_description" rows="7" maxlength="12000" placeholder="Paste the job description, including responsibilities and requirements…" required>{{ request.POST.job_description }}</textarea>
+      <label for="question_limit">Number of interviewer questions</label>
+      <select id="question_limit" name="question_limit">
+        {% for count in question_limit_options %}
+          <option value="{{ count }}"{% if request.POST.question_limit == count|stringformat:"s" or not request.POST.question_limit and count == 5 %} selected{% endif %}>{{ count }} question{% if count != 1 %}s{% endif %}</option>
+        {% endfor %}
+      </select>
+      <p class="muted small">The opening question counts toward this limit. Evaluation is based on your answers, not simply the number of questions completed.</p>
+    {% endif %}
+    <label for="resume_text">Your resume{% if pre_assessment %} <span class="optional">(optional)</span>{% endif %}</label>
+    <textarea id="resume_text" name="resume_text" rows="{% if embedded_exam_interview %}4{% else %}8{% endif %}" maxlength="12000" placeholder="Paste your resume text here…">{{ request.POST.resume_text|default:resume_text }}</textarea>
+    <label for="resume_file">Upload resume <span class="optional">(PDF, DOCX, or TXT)</span></label>
+    <input id="resume_file" name="resume_file" type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain">
+    <label for="experience">Anything else the interviewer should know? <span class="optional">(optional)</span></label>
+    <textarea id="experience" name="experience" rows="3" maxlength="500" placeholder="Experience level, interview focus, or topics you want to practice.">{{ request.POST.experience }}</textarea>
+    {% if assignment %}
+      <label class="camera-start-consent">
+        <input type="checkbox" name="camera_consent" value="yes" required>
+        <span>I consent to keep my camera on and share live camera video with the administrator for this assigned interview. Camera audio is not shared or recorded.</span>
+      </label>
+    {% endif %}
+    <p class="privacy-note">{% if pre_assessment %}A resume is optional for this assessment. Your resume and the assigned job description, if provided, are saved with this interview and sent to Groq to generate questions and feedback.{% else %}Upload a resume or paste resume text. Your resume and job description are saved with this interview and sent to Groq to generate questions and feedback.{% endif %}</p>
+    <button class="button primary" type="submit">{% if admin_preview %}Start interview preview{% else %}Build my interview{% endif %} <span aria-hidden="true">→</span></button>
+  </form>
+</section>
+{% endblock %}
+{% block scripts %}
+  {% if embedded_exam_interview %}
+    <script src="{% static 'assessments/interview_setup.js' %}?v=20261212-file-picker-focus" defer></script>
+  {% endif %}
+{% endblock %}

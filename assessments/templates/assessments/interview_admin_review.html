@@ -1,0 +1,74 @@
+{% extends "assessments/base.html" %}
+{% load exam_tags %}
+{% block title %}Interview review · Prepwise{% endblock %}
+{% block prepwise_content %}
+<a class="back-link" href="{% url 'assessments:interview_console' %}">← Admin console</a>
+<section class="console-review-header">
+  <div>
+    <p class="eyebrow">ASSIGNED INTERVIEW REVIEW</p>
+    <h1>{{ session.user.get_full_name|default:session.user.email }} · {{ session.role }}</h1>
+    <p class="muted">{% if session.assignment %}{{ session.assignment.title }}{% else %}{{ session.assignment_title_snapshot }} (assignment deleted){% endif %}{% if session.college %} · {{ session.college.name }}{% elif is_global_admin %} · Unassigned legacy record{% endif %} · {{ session.started_at|date:"M j, Y · g:i A" }}</p>
+  </div>
+  <div class="console-review-score">
+    {% if session.evaluation_score != None %}<strong>{{ session.evaluation_score }}</strong><span>AI score / 100</span>{% else %}<strong>—</strong><span>{% if session.is_completed %}Evaluation unavailable{% else %}In progress{% endif %}</span>{% endif %}
+  </div>
+</section>
+
+{% if evaluation %}
+  <section class="panel review-panel">
+    <p class="eyebrow">AI-GENERATED COACHING</p>
+    <p class="evaluation-summary">{{ evaluation.summary|plain_markdown|linebreaksbr }}</p>
+    <div class="evaluation-rubric">
+      {% for criterion in evaluation.criteria %}
+        <article class="rubric-row">
+          <div class="rubric-heading"><strong>{{ criterion.name|plain_markdown }}</strong><span>{{ criterion.score }}/5</span></div>
+          <div class="rubric-track"><span style="width: {% widthratio criterion.score 5 100 %}%"></span></div>
+          {% if criterion.evidence %}<p><b>Evidence:</b> {{ criterion.evidence|plain_markdown }}</p>{% endif %}
+          {% if criterion.feedback %}<p>{{ criterion.feedback|plain_markdown }}</p>{% endif %}
+        </article>
+      {% endfor %}
+    </div>
+    {% if evaluation.role_requirements %}
+      <h2 class="evaluation-section-title">How the answers matched the role</h2>
+      <div class="evaluation-rubric role-requirements">
+        {% for requirement in evaluation.role_requirements %}
+          <article class="rubric-row">
+            <div class="rubric-heading"><strong>{{ requirement.requirement|plain_markdown }}</strong><span>{{ requirement.score }}/5</span></div>
+            <span class="requirement-importance importance-{{ requirement.importance }}">{{ requirement.importance|plain_markdown }} priority</span>
+            <div class="rubric-track"><span style="width: {% widthratio requirement.score 5 100 %}%"></span></div>
+            {% if requirement.evidence %}<p><b>Answer evidence:</b> {{ requirement.evidence|plain_markdown }}</p>{% else %}<p>No direct answer evidence was provided for this requirement.</p>{% endif %}
+            {% if requirement.feedback %}<p>{{ requirement.feedback|plain_markdown }}</p>{% endif %}
+          </article>
+        {% endfor %}
+      </div>
+    {% endif %}
+    {% if evaluation.score_rationale %}
+      <div class="score-rationale"><strong>Why this score?</strong><p>{{ evaluation.score_rationale|plain_markdown|linebreaksbr }}</p></div>
+    {% endif %}
+    <div class="review-feedback-columns">
+      <div><h2 class="evaluation-section-title">Strengths</h2><ul class="evaluation-list">{% for item in evaluation.strengths %}<li>{{ item|plain_markdown }}</li>{% empty %}<li>No specific strengths provided.</li>{% endfor %}</ul></div>
+      <div><h2 class="evaluation-section-title">Areas to improve</h2><ul class="evaluation-list">{% for item in evaluation.improvements %}<li>{{ item|plain_markdown }}</li>{% empty %}<li>No specific improvements provided.</li>{% endfor %}</ul></div>
+    </div>
+    <div class="evaluation-next-step"><strong>AI suggested next step</strong><p>{{ evaluation.next_step|plain_markdown|linebreaksbr }}</p></div>
+    <p class="review-disclaimer">AI-generated practice feedback; not a hiring decision or validated measure of job performance.</p>
+  </section>
+{% elif not session.is_completed %}
+  <div class="message">This interview is still in progress. The AI evaluation will be available after the student completes it.</div>
+{% else %}
+  <div class="message">No structured AI evaluation is saved for this interview.</div>
+{% endif %}
+
+<section class="section">
+  <div class="section-heading"><div><p class="eyebrow">TRANSCRIPT</p><h2>Interview conversation</h2></div><span class="count">{{ session.questions_asked }}/{{ session.question_limit }} questions</span></div>
+  <div class="console-transcript">
+    {% for message in session.messages.all %}
+      <article class="transcript-message {% if message.speaker == 'candidate' %}transcript-candidate{% endif %}">
+        <strong>{% if message.speaker == "candidate" %}{{ session.user.get_full_name|default:session.user.email }}{% else %}AI interviewer{% endif %}</strong>
+        <p>{{ message.content|linebreaksbr }}</p>
+      </article>
+    {% empty %}
+      <div class="empty-state">No conversation has been saved yet.</div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

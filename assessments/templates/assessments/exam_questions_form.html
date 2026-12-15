@@ -1,0 +1,89 @@
+{% extends "assessments/base.html" %}
+{% block title %}Question bank · Prepwise{% endblock %}
+{% block prepwise_content %}
+<a class="back-link" href="{% url 'assessments:interview_console' %}">← Admin console</a>
+<section class="console-header">
+  <div>
+    <p class="eyebrow">COMPANY EXAM · QUESTION BANK</p>
+    <h1>{{ exam.title }}</h1>
+    <p class="muted">{{ exam.company }} · Add multiple-choice questions, mark the correct option, and include explanations if needed.</p>
+  </div>
+</section>
+
+<form method="post" class="question-bank-form">
+  {% csrf_token %}
+  {{ formset.management_form }}
+  {{ formset.non_form_errors }}
+  <div class="question-edit-list" id="question-edit-list">
+    {% for form in formset %}
+      <fieldset class="question-editor-card">
+        <legend>Question {{ forloop.counter }}</legend>
+        {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+        {{ form.non_field_errors }}
+        <div class="question-editor-fields">
+          {% for field in form.visible_fields %}
+            {% if field.name == "DELETE" %}
+              <label class="question-delete">{{ field }} Remove this question</label>
+            {% else %}
+              <div class="console-field question-field-{{ field.name }}">
+                {{ field.label_tag }}
+                {{ field }}
+                {{ field.errors }}
+              </div>
+            {% endif %}
+          {% endfor %}
+        </div>
+      </fieldset>
+    {% endfor %}
+  </div>
+
+  <template id="empty-question-form">
+    <fieldset class="question-editor-card">
+      <legend>New question</legend>
+      {% for hidden in formset.empty_form.hidden_fields %}{{ hidden }}{% endfor %}
+      <div class="question-editor-fields">
+        {% for field in formset.empty_form.visible_fields %}
+          {% if field.name == "DELETE" %}
+            <label class="question-delete">{{ field }} Remove this question</label>
+          {% else %}
+            <div class="console-field question-field-{{ field.name }}">
+              {{ field.label_tag }}
+              {{ field }}
+              {{ field.errors }}
+            </div>
+          {% endif %}
+        {% endfor %}
+      </div>
+    </fieldset>
+  </template>
+
+  <div class="question-bank-actions">
+    <button class="button secondary" type="button" id="add-question">＋ Add question</button>
+    <div>
+      <a class="button secondary" href="{% url 'assessments:interview_console' %}">Cancel</a>
+      <button class="button primary" type="submit">Save question bank</button>
+    </div>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ request.csp_nonce }}">
+  (() => {
+    const addButton = document.getElementById("add-question");
+    const template = document.getElementById("empty-question-form");
+    const list = document.getElementById("question-edit-list");
+    const totalForms = document.getElementById("id_{{ formset.prefix }}-TOTAL_FORMS");
+    if (!addButton || !template || !list || !totalForms) return;
+
+    addButton.addEventListener("click", () => {
+      const index = Number(totalForms.value);
+      list.insertAdjacentHTML(
+        "beforeend",
+        template.innerHTML.replaceAll("__prefix__", String(index))
+      );
+      totalForms.value = String(index + 1);
+    });
+  })();
+</script>
+{% endblock %}
