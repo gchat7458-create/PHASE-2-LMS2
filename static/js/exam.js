@@ -12,6 +12,7 @@
       get_exam_questions: apiDiv.dataset.getQuestions,
       live_update: apiDiv.dataset.liveUpdate,
       submit_exam: apiDiv.dataset.submit,
+      thank_you: apiDiv.dataset.thankYou,
       get_performance: apiDiv.dataset.performance
     };
   }
@@ -491,6 +492,10 @@
       });
       if (response.status === 403) {
         const resData = await response.json();
+        if (resData.code === "MOBILE_NOT_ALLOWED") {
+          handleMultipleDeviceKick(resData.error || "This exam cannot be taken on a mobile phone.");
+          return;
+        }
         if (resData.message === "multiple_devices" || resData.error) {
           handleMultipleDeviceKick(resData.error);
         }
@@ -732,10 +737,12 @@
   }
 
   function isMobileDevice() {
-    if (/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) return true;
+    const ua = navigator.userAgent || '';
+    if (/iPad/i.test(ua)) return false;
+    if (/Mobi|Android.*Mobile|iPhone|iPod/i.test(ua)) return true;
     const touchPoints = navigator.maxTouchPoints || (navigator.msMaxTouchPoints || 0);
     const hasTouch = touchPoints > 0 || ('ontouchstart' in window);
-    const isMacPlatform = /Macintosh|MacIntel/i.test(navigator.platform || '') || /Macintosh|Mac OS X/i.test(navigator.userAgent || '');
+    const isMacPlatform = /Macintosh|MacIntel/i.test(navigator.platform || '') || /Macintosh|Mac OS X/i.test(ua);
     if (isMacPlatform && touchPoints > 0) return true;
     const webgl = getWebGLInfo();
     const renderer = (webgl.renderer || '').toLowerCase();
@@ -745,6 +752,10 @@
     const minDim = Math.min(window.screen.width || 0, window.screen.height || 0);
     if (hasTouch && minDim > 0 && minDim <= 550) return true;
     return false;
+  }
+
+  function isExamBlockedOnPhone(examObj) {
+    return !!(examObj && !examObj.allow_mobile && isMobileDevice());
   }
 
   function getClientDeviceHints() {
@@ -807,7 +818,7 @@
     }
   }
 
-  let securityViolationCount = 0, timerInterval = null, scheduledExamId = null, examDuration = 0, allowedTabSwitches = 3, lastViolationAt = 0, tabSwitchCounterEl = null, noticeHideTimer = null;
+  let securityViolationCount = 0, timerInterval = null, scheduledExamId = null, selectedExamAllowMobile = false, examDuration = 0, allowedTabSwitches = 3, lastViolationAt = 0, tabSwitchCounterEl = null, noticeHideTimer = null;
   let liveUpdateInterval = null, liveTabSwitchCount = 0, currentQuestionNumber = 1;
   let questionTimeMap = {}, questionEnteredAt = Date.now();
   let LIVE_URLS = null;
@@ -833,10 +844,6 @@
         showSecurityNotice("Back navigation is disabled during the assessment.", "warn", 3000);
       }
     };
-
-    if (isMobileDevice()) {
-      showSecurityNotice("Mobile detected. Fullscreen will be requested when you start the exam.", "warn", 2600);
-    }
 
     const URLS = getApiUrls();
     LIVE_URLS = URLS;
@@ -866,6 +873,23 @@
     if (pendingExams.length === 0) {
       loader.textContent = "No ongoing exam currently.";
       return;
+    }
+
+    const existingMobileBanner = document.getElementById("mobile-restriction-banner");
+    if (existingMobileBanner) existingMobileBanner.remove();
+
+    const anyPhoneBlocked = pendingExams.some(isExamBlockedOnPhone);
+    if (anyPhoneBlocked) {
+      const banner = document.createElement("div");
+      banner.id = "mobile-restriction-banner";
+      banner.style.cssText = "margin: 0 0 14px 0; padding: 12px 14px; border-radius: 10px; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; font-size: 0.9rem; font-weight: 600; text-align: center; line-height: 1.45; box-shadow: 0 2px 6px rgba(220, 38, 38, 0.08);";
+      banner.innerHTML = `<i class="fas fa-exclamation-triangle" style="margin-right: 6px; color: #dc2626;"></i>Mobile phone access is disabled for Desktop Only exams. Please open this exam on a Laptop or Desktop.`;
+      table.prepend(banner);
+    }
+
+    const hintEl = table.querySelector(".hint");
+    if (hintEl) {
+      hintEl.hidden = pendingExams.every(isExamBlockedOnPhone);
     }
 
     loader.hidden = true;
@@ -903,12 +927,19 @@
       const takeExamBtn = document.createElement('button');
       takeExamBtn.type = "button";
       takeExamBtn.className = "take-exam-btn";
+      const phoneBlocked = isExamBlockedOnPhone(exam);
       
       if (exam.already_attempted) {
         takeExamBtn.textContent = "Submitted";
         takeExamBtn.disabled = true;
         takeExamBtn.style.opacity = "0.6";
         takeExamBtn.style.cursor = "not-allowed";
+      } else if (phoneBlocked) {
+        takeExamBtn.textContent = "Desktop Only";
+        takeExamBtn.disabled = true;
+        takeExamBtn.style.opacity = "0.6";
+        takeExamBtn.style.cursor = "not-allowed";
+        takeExamBtn.title = "This exam cannot be taken on a mobile phone.";
       } else {
         takeExamBtn.textContent = "Take Exam";
       }
@@ -981,16 +1012,18 @@
               </div>
             </div>
           </div>
-          <div class="mobile-exam-card-footer">
-            <button type="button" class="take-exam-btn mobile-take-btn-action" ${exam.already_attempted ? 'disabled style="opacity:0.6; cursor:not-allowed;"' : ''}>${exam.already_attempted ? 'Submitted' : 'Take Exam'}</button>
+          <div class="mobile-exam-card-footer" style="flex-direction: column; gap: 8px;">
+            <button type="button" class="take-exam-btn mobile-take-btn-action" ${(exam.already_attempted || phoneBlocked) ? 'disabled style="opacity:0.6; cursor:not-allowed;"' : ''}>${exam.already_attempted ? 'Submitted' : (phoneBlocked ? 'Desktop Only' : 'Take Exam')}</button>
+            ${phoneBlocked ? '<div style="font-size: 0.8rem; color: #b91c1c; font-weight: 600; text-align: center;">This exam cannot be taken on a phone. Please use a Laptop or Desktop.</div>' : ''}
           </div>
         `;
         mobileCardContainer.appendChild(mobileCard);
       }
 
-      if (!exam.already_attempted) {
+      if (!exam.already_attempted && !phoneBlocked) {
         const handleTakeExamClick = () => {
           scheduledExamId = exam.scheduled_exam_id;
+          selectedExamAllowMobile = !!exam.allow_mobile;
           examDuration = exam.duration;
           const configuredTabLimit = Number(exam.allowed_tab_switches);
           allowedTabSwitches = Number.isFinite(configuredTabLimit) && configuredTabLimit > 0 ? configuredTabLimit : 3;
@@ -1025,8 +1058,9 @@
     const activeExamId = sessionStorage.getItem("active_exam_scheduled_id");
     if (activeExamId) {
       const activeExam = data.exams.find(e => e.scheduled_exam_id === activeExamId);
-      if (activeExam && !activeExam.already_attempted) {
+      if (activeExam && !activeExam.already_attempted && !isExamBlockedOnPhone(activeExam)) {
         scheduledExamId = activeExam.scheduled_exam_id;
+        selectedExamAllowMobile = !!activeExam.allow_mobile;
         examDuration = activeExam.duration;
         const configuredTabLimit = Number(activeExam.allowed_tab_switches);
         allowedTabSwitches = Number.isFinite(configuredTabLimit) && configuredTabLimit > 0 ? configuredTabLimit : 3;
@@ -1051,6 +1085,10 @@
     }
 
     startBtn.addEventListener("click", async () => {
+      if (!selectedExamAllowMobile && isMobileDevice()) {
+        showSecurityNotice("This exam cannot be taken on a mobile phone. Please open it on a laptop or desktop.", "error", 4500);
+        return;
+      }
       // Request fullscreen immediately to preserve user gesture context before fetch
       const fullscreenEntered = await enterFullscreen();
       enforceFullscreen = fullscreenEntered;
@@ -1078,7 +1116,11 @@
 
       let qRes, qData;
       try {
-        qRes = await fetch(URLS.get_exam_questions.replace(PLACEHOLDER_UUID, scheduledExamId) + "?device_token=" + deviceToken, { credentials: 'include' });
+        const hintsParam = encodeURIComponent(JSON.stringify(getClientDeviceHints()));
+        qRes = await fetch(
+          URLS.get_exam_questions.replace(PLACEHOLDER_UUID, scheduledExamId) + "?device_token=" + encodeURIComponent(deviceToken) + "&device_hints=" + hintsParam,
+          { credentials: 'include' }
+        );
         qData = await qRes.json();
       } catch (err) {
         alert("Failed to load questions.");
@@ -1087,7 +1129,7 @@
       }
 
       if (qData.error) {
-        if (qData.code === "MULTIPLE_DEVICE") {
+        if (qData.code === "MULTIPLE_DEVICE" || qData.code === "MOBILE_NOT_ALLOWED") {
           handleMultipleDeviceKick(qData.error);
           return;
         }
@@ -1458,6 +1500,12 @@
           // Use replace to prevent back navigation
           if (data.redirect_url) {
             window.location.replace(data.redirect_url);
+          } else if (URLS.thank_you) {
+            let tyUrl = URLS.thank_you;
+            if (data.result_id) {
+              tyUrl += (tyUrl.includes("?") ? "&" : "?") + `result_id=${data.result_id}`;
+            }
+            window.location.replace(tyUrl);
           } else if (URLS.get_performance) {
             let targetUrl = URLS.get_performance;
             if (data.result_id && !targetUrl.includes("thank-you")) {

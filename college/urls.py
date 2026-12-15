@@ -1,8 +1,18 @@
 #college/urls.py
 from django.urls import path
 from college import views
+from college import college_admin_views
 
 urlpatterns = [
+    # ------------------- College Admin Portal -------------------
+    path('admin/dashboard/', college_admin_views.college_admin_dashboard, name='college_admin_dashboard'),
+    path('admin/download-template/', college_admin_views.download_student_template, name='download_student_template'),
+    path('admin/api/student/<uuid:student_id>/delete/', college_admin_views.api_delete_student, name='ca_delete_student'),
+    path('admin/api/faculty/<uuid:user_id>/delete/', college_admin_views.api_delete_faculty, name='ca_delete_faculty'),
+    path('admin/api/faculty/<uuid:user_id>/permissions/', college_admin_views.api_update_faculty_permissions, name='ca_update_faculty_permissions'),
+    path('admin/api/trainer/<uuid:user_id>/delete/', college_admin_views.api_delete_trainer, name='ca_delete_trainer'),
+    path('admin/api/tpo/<uuid:user_id>/delete/', college_admin_views.api_delete_tpo, name='ca_delete_tpo'),
+
     #path('api/<uuid:pk>/', views.api_get_college, name='api_get_college'),
     path('api/<uuid:pk>/update/', views.api_update_college, name='api_update_college'),
     path('delete/<uuid:pk>/', views.delete_college, name='delete_college'),

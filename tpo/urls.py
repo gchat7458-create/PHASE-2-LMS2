@@ -15,6 +15,7 @@ urlpatterns = [
     path('performance/student-detail/<uuid:student_id>/', views.get_student_performance_detail_api, name='tpo_student_performance_detail'),
     path("performance/data/", views.get_performance_data, name="get_performance_data"),
     path("performance/download/excel/", views.download_performance_excel, name="download_performance_excel"),
+    path("performance/download/selected/", views.download_selected_students_report_excel, name="download_selected_students_report_excel"),
     path("resumes/", views.tpo_resume, name="tpo_resume"),  # OK uses tpo_resume.html
     path("resumes/download/<uuid:student_id>/", views.download_resume, name="download_resume"),
     path("resumes/bulk-download-zip/", views.bulk_download_resumes_zip, name="bulk_download_resumes_zip"),

@@ -1176,3 +1176,296 @@ body.dark-mode .search-box-wrap input {
   border-radius: 4px;
   border: 1px solid #e2e8f0;
 }
+
+/* SELECTED STUDENT CHECKBOX & REPORT DOWNLOAD CONTROLS */
+.table-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.btn-download-selected {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background-color: #008037;
+  color: #ffffff;
+  border: 1px solid #008037;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.2s, opacity 0.2s, transform 0.15s;
+}
+
+.btn-download-selected:hover:not(:disabled) {
+  background-color: #005c27;
+  transform: translateY(-1px);
+}
+
+.btn-download-selected:disabled {
+  background-color: #e5e7eb;
+  border-color: #d1d5db;
+  color: #6b7280;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.selected-count-pill {
+  background: rgba(255, 255, 255, 0.22);
+  color: inherit;
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.btn-download-selected:disabled .selected-count-pill {
+  background: #d1d5db;
+  color: #374151;
+}
+
+.btn-clear-selected {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 12px;
+  background-color: #ffffff;
+  color: #111827;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.2s, border-color 0.2s;
+}
+
+.btn-clear-selected:hover {
+  background-color: #f3f4f6;
+  border-color: #9ca3af;
+}
+
+.col-select {
+  width: 42px;
+  text-align: center !important;
+}
+
+.student-select-cb {
+  width: 16px;
+  height: 16px;
+  accent-color: #008037;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.perf-data-table tbody tr.row-selected {
+  background-color: #ecfdf5 !important;
+}
+
+.btn-modal-download-report {
+  margin-left: auto;
+  margin-right: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  background-color: #ffffff;
+  color: #008037;
+  border: none;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+  transition: background-color 0.2s, transform 0.15s;
+}
+
+.btn-modal-download-report:hover {
+  background-color: #ecfdf5;
+  transform: translateY(-1px);
+}
+
+body.dark-mode .btn-download-selected:disabled {
+  background-color: #262626 !important;
+  border-color: #3a3a3a !important;
+  color: #9ca3af !important;
+}
+
+body.dark-mode .btn-clear-selected {
+  background-color: #242424 !important;
+  color: #ffffff !important;
+  border-color: #404040 !important;
+}
+
+body.dark-mode .perf-data-table tbody tr.row-selected {
+  background-color: rgba(0, 128, 55, 0.22) !important;
+}
+
+/* MULTI-SELECT FILTER DROPDOWN CONTROLS */
+.tpo-multiselect {
+  position: relative;
+  min-width: 155px;
+}
+
+.tpo-ms-trigger {
+  width: 100%;
+  background-color: #ffffff;
+  color: #111827;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.tpo-ms-trigger:hover,
+.tpo-multiselect.open .tpo-ms-trigger {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.28);
+}
+
+.tpo-ms-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 170px;
+}
+
+.tpo-ms-arrow {
+  font-size: 11px;
+  color: #4b5563;
+  transition: transform 0.2s ease;
+  flex-shrink: 0;
+}
+
+.tpo-multiselect.open .tpo-ms-arrow {
+  transform: rotate(180deg);
+}
+
+.tpo-ms-dropdown {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 230px;
+  max-width: 290px;
+  background-color: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
+  z-index: 1200;
+  overflow: hidden;
+}
+
+.tpo-multiselect.open .tpo-ms-dropdown {
+  display: block;
+}
+
+.tpo-ms-toolbar {
+  padding: 8px 10px;
+  border-bottom: 1px solid #e5e7eb;
+  background-color: #f9fafb;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tpo-ms-search {
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: #111827;
+  background-color: #ffffff;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.tpo-ms-search:focus {
+  border-color: #008037;
+}
+
+.tpo-ms-select-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #008037 !important;
+  cursor: pointer;
+  margin: 0;
+}
+
+.tpo-ms-options {
+  max-height: 210px;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tpo-ms-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #111827 !important;
+  cursor: pointer;
+  margin: 0;
+  transition: background-color 0.15s;
+}
+
+.tpo-ms-option:hover {
+  background-color: #ecfdf5;
+}
+
+.tpo-ms-option input[type="checkbox"],
+.tpo-ms-select-all input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: #008037;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.tpo-ms-empty {
+  padding: 10px;
+  text-align: center;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+body.dark-mode .tpo-ms-trigger,
+body.dark-mode .tpo-ms-dropdown,
+body.dark-mode .tpo-ms-search {
+  background-color: #1f1f1f !important;
+  color: #ffffff !important;
+  border-color: #3a3a3a !important;
+}
+
+body.dark-mode .tpo-ms-toolbar {
+  background-color: #161616 !important;
+  border-bottom-color: #333333 !important;
+}
+
+body.dark-mode .tpo-ms-option {
+  color: #f3f4f6 !important;
+}
+
+body.dark-mode .tpo-ms-option:hover {
+  background-color: rgba(0, 128, 55, 0.25) !important;
+}

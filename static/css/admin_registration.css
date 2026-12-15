@@ -77,9 +77,9 @@ body {
   box-shadow: 0 0 10px rgba(0,0,0,0.2);
   z-index: 1001;
   padding: 20px;
-  width: 400px;
+  width: 480px;
   max-width: 96vw;
-  max-height: 80vh;
+  max-height: 85vh;
   overflow-y: auto;
   display: none;
   transition: background 0.4s ease;
@@ -151,6 +151,73 @@ body {
   transition: background 0.4s, color 0.4s, border 0.4s;
 }
 .text-end { text-align: right; }
+
+.form-text {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.template-download-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 1rem;
+  border: 1px dashed #008037;
+  border-radius: 8px;
+  background: #ecfdf5;
+  color: #111827;
+  font-size: 0.88rem;
+}
+
+.btn-template-download {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  background: #ffffff;
+  color: #008037;
+  border: 1.5px solid #008037;
+  border-radius: 6px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  text-decoration: none;
+  transition: background 0.2s ease, color 0.2s ease, transform 0.15s ease;
+}
+
+.btn-template-download:hover {
+  background: #008037;
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.bulk-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 0.5rem;
+}
+
+body.dark-mode .template-download-banner {
+  background: rgba(0, 128, 55, 0.18);
+  color: #f3f4f6;
+}
+
+body.dark-mode .btn-template-download {
+  background: #1f1f1f;
+  color: #4ade80;
+  border-color: #22c55e;
+}
+
+body.dark-mode .btn-template-download:hover {
+  background: #008037;
+  color: #ffffff;
+}
 
 /* ---------- Buttons ---------- */
 .btn { 

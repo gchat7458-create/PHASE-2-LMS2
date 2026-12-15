@@ -16,6 +16,7 @@ urlpatterns = [
     path('users/', include('users.urls')),
     path('admin-panel/', include('admin_panel.urls')),
     path('college/', include('college.urls')),
+    path('faculty/', include('college.faculty_urls')),
     path('material/', include('material.urls')),
     path('trainer/', include('trainer.urls')),
     path('practicetest/', include('practicetest.urls')), 

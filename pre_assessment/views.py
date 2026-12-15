@@ -19,7 +19,8 @@ from django.core.paginator import Paginator
 from pre_assessment.models import PreAssessmentExam
 from exam.models import Exam, ExamQuestion, ExamResult
 from exam.views import evaluate_code_with_test_cases
-from exam.device_detector import parse_device_info
+from exam.device_detector import parse_device_info, extract_client_hints, is_mobile_phone_request
+from college.permissions import feature_required
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +102,7 @@ def get_assessment_registration_config(pre_exam):
 
 # Helper to check admin access
 def is_admin(user):
-    return user.is_authenticated and (getattr(user, 'role', '') == 'admin' or user.is_superuser)
+    return user.is_authenticated and (getattr(user, 'role', '') in ('admin', 'college_admin') or user.is_superuser)
 
 # Code Generator helper
 def generate_unique_code():
@@ -368,6 +369,7 @@ def get_pre_assessment_dynamic_status(pre_exam, now=None):
 
 @login_required
 @user_passes_test(is_admin)
+@feature_required('enable_pre_assessment', 'Pre-Assessment (Diagnostic)')
 def admin_page(request):
     """
     Renders the PRE-Assessment Management dashboard.
@@ -378,6 +380,7 @@ def admin_page(request):
 
 @login_required
 @user_passes_test(is_admin)
+@feature_required('enable_pre_assessment', 'Pre-Assessment (Diagnostic)')
 @require_GET
 def admin_list_api(request):
     """
@@ -421,6 +424,7 @@ def admin_list_api(request):
                 'start_display': start_dt.strftime('%d/%m/%Y, %I:%M %p') if start_dt else 'Anytime / Immediate',
                 'end_display': end_dt.strftime('%d/%m/%Y, %I:%M %p') if end_dt else 'No Expiry',
                 'allowed_tab_switches': int(item.allowed_tab_switches or 3),
+                'allow_mobile': bool(getattr(item, 'allow_mobile', False)),
                 'registration_fields': reg_config,
                 'created_at': item.created_at.isoformat() if getattr(item, 'created_at', None) else '',
                 'submissions_count': sub_count
@@ -462,13 +466,16 @@ def admin_create_api(request):
         registration_fields = payload.get('registration_fields') or {}
         if not isinstance(registration_fields, dict):
             registration_fields = {}
-        
+
+        allow_mobile = bool(payload.get('allow_mobile', False))
+
         pre_exam = PreAssessmentExam.objects.create(
             exam=exam,
             code=code,
             start_datetime=start_dt,
             end_datetime=end_dt,
             allowed_tab_switches=allowed_tab_switches,
+            allow_mobile=allow_mobile,
             registration_fields=registration_fields,
             created_by=request.user
         )
@@ -506,6 +513,9 @@ def admin_update_settings_api(request, pk):
             raw_reg = payload['registration_fields']
             if isinstance(raw_reg, dict):
                 pre_exam.registration_fields = raw_reg
+
+        if 'allow_mobile' in payload:
+            pre_exam.allow_mobile = bool(payload['allow_mobile'])
                 
         if 'start_datetime' in payload:
             pre_exam.start_datetime = start_dt
@@ -1342,6 +1352,16 @@ def candidate_register(request, code):
                 'message': f'The assessment "{pre_exam.exam.title if pre_exam.exam else clean_code}" (Code: {clean_code}) is currently inactive or has been closed by the administrator.'
             }, status=403)
 
+        if request.method == 'GET' and not getattr(pre_exam, 'allow_mobile', False) and is_mobile_phone_request(request):
+            return render(request, 'pre_assessment/inactive_code.html', {
+                'code': clean_code,
+                'pre_exam': pre_exam,
+                'is_inactive': True,
+                'is_not_found': False,
+                'title': 'Laptop / Desktop Required',
+                'message': f'The assessment "{pre_exam.exam.title if pre_exam.exam else clean_code}" cannot be taken on a mobile phone. Please open this link on a laptop or desktop computer.'
+            }, status=403)
+
         try:
             colleges = list(College.objects.filter(is_active=True).order_by('name'))
         except Exception:
@@ -1526,6 +1546,14 @@ def candidate_register(request, code):
                         device_hints = None
                 device_meta = parse_device_info(request, client_hints=device_hints)
 
+                if not getattr(pre_exam, 'allow_mobile', False) and device_meta.get('device_type') == 'Mobile':
+                    return render(request, 'pre_assessment/register.html', {
+                        'pre_exam': pre_exam,
+                        'colleges': colleges,
+                        'reg_config': reg_config,
+                        'error': 'This assessment cannot be taken on a mobile phone. Please open this link on a laptop or desktop computer.'
+                    }, status=403)
+
                 # Save into session
                 request.session['pre_assessment_candidate'] = {
                     'name': name,
@@ -1636,7 +1664,20 @@ def candidate_exam_page(request, code):
             ).first()
             if existing:
                 return redirect('pre_assessment_thank_you', code=pre_exam.code)
-                
+
+            if not getattr(pre_exam, 'allow_mobile', False) and (
+                is_mobile_phone_request(request)
+                or (candidate.get('device_meta') or {}).get('device_type') == 'Mobile'
+            ):
+                return render(request, 'pre_assessment/inactive_code.html', {
+                    'code': clean_code,
+                    'pre_exam': pre_exam,
+                    'is_inactive': True,
+                    'is_not_found': False,
+                    'title': 'Laptop / Desktop Required',
+                    'message': f'The assessment "{pre_exam.exam.title if pre_exam.exam else clean_code}" cannot be taken on a mobile phone. Please open this link on a laptop or desktop computer.'
+                }, status=403)
+
             return render(request, 'pre_assessment/take_exam.html', {
                 'code': pre_exam.code,
                 'candidate': candidate,
@@ -1723,6 +1764,7 @@ def api_get_exam_meta(request, code):
             "max_marks": pre_exam.exam.max_marks if pre_exam.exam else 0,
             "passing_marks": pre_exam.exam.passing_marks if pre_exam.exam else 0,
             "already_attempted": already_attempted,
+            "allow_mobile": bool(getattr(pre_exam, "allow_mobile", False)),
         }]
         return JsonResponse({"exams": exam_data})
     except Exception as e:
@@ -1756,7 +1798,18 @@ def api_get_exam_questions(request, code):
             
         cand_email = (candidate.get('email') or "").strip().lower()
         cand_usn = (candidate.get('usn') or "").strip()
-        device_meta = candidate.get('device_meta') or parse_device_info(request)
+        hints = extract_client_hints(request)
+        current_device_meta = parse_device_info(request, client_hints=hints)
+        device_meta = current_device_meta if hints else (candidate.get('device_meta') or current_device_meta)
+
+        if not getattr(pre_exam, 'allow_mobile', False) and (
+            current_device_meta.get('device_type') == 'Mobile'
+            or (candidate.get('device_meta') or {}).get('device_type') == 'Mobile'
+        ):
+            return JsonResponse({
+                "error": "This assessment cannot be taken on a mobile phone. Please open it on a laptop or desktop.",
+                "code": "MOBILE_NOT_ALLOWED"
+            }, status=403)
 
         # Issue 1: Lock ONLY the candidate's own ExamResult row, NEVER the shared PreAssessmentExam row!
         with transaction.atomic():
@@ -1938,6 +1991,13 @@ def api_live_update(request, code):
         device_token = data.get("device_token")
         device_hints = data.get("device_hints")
         device_meta = parse_device_info(request, client_hints=device_hints)
+
+        if not getattr(pre_exam, 'allow_mobile', False) and device_meta.get('device_type') == 'Mobile':
+            return JsonResponse({
+                "status": "error",
+                "code": "MOBILE_NOT_ALLOWED",
+                "error": "This assessment cannot be taken on a mobile phone. Please open it on a laptop or desktop."
+            }, status=403)
         
         # Issue 1: Lock ONLY candidate's individual ExamResult row
         with transaction.atomic():
@@ -2080,6 +2140,12 @@ def api_submit(request, code):
         device_token = data.get("device_token")
         device_hints = data.get("device_hints")
         device_meta = parse_device_info(request, client_hints=device_hints)
+
+        if not getattr(pre_exam, 'allow_mobile', False) and device_meta.get('device_type') == 'Mobile':
+            return JsonResponse({
+                "error": "This assessment cannot be taken on a mobile phone. Please open it on a laptop or desktop.",
+                "code": "MOBILE_NOT_ALLOWED"
+            }, status=403)
         answers = data.get("answers", [])
 
         # Issue 1 & 4: Lock ONLY candidate's individual attempt row and claim evaluation atomically

@@ -1,11 +1,12 @@
 import csv
 import io
 import json
+import logging
 from uuid import UUID
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.core.exceptions import ImproperlyConfigured
 from django.db import IntegrityError, transaction
-from django.db.models import Max, Avg
+from django.db.models import Max, Avg, Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, render, redirect
 from django.views.decorators.http import require_http_methods, require_POST
@@ -13,6 +14,9 @@ from urllib.parse import unquote
 from django.utils import timezone
 from practicetest.models import ScheduledPracticeTest
 from student.models import StudentProfile
+from college.models import College, Course
+from material.models import Domain
+from exam.models import AIQuestionBank
 from .models import ( 
     PracticeQuestion,
     PracticeResult,
@@ -20,6 +24,8 @@ from .models import (
     ScheduledPracticeTest,  # keep if your project has it
 )
 from .forms import PracticeTestForm, SchedulePracticeTestForm
+
+logger = logging.getLogger(__name__)
 
 # Import compile function from exam
 from exam.views import compile_code_exam, evaluate_code_with_test_cases
@@ -36,7 +42,15 @@ except Exception:
     Document = None
 
 def is_admin(user):
-    return user.is_authenticated and user.role == 'admin'
+    if not (user and user.is_authenticated):
+        return False
+    if user.role in ('admin', 'college_admin'):
+        return True
+    if user.role == 'faculty':
+        profile = getattr(user, 'faculty_profile', None)
+        return bool(profile and profile.college and profile.can_manage_practice_tests)
+    return False
+
 def is_student(user):
     return user.is_authenticated and user.role == 'student'
 # ------------------------ Helpers ------------------------
@@ -133,6 +147,11 @@ def admin_practice_test_page(request):
             if hasattr(form, "is_valid") and form.is_valid():
                 try:
                     cleaned = form.cleaned_data
+                    if request.user.role in ('college_admin', 'faculty'):
+                        from college.permissions import get_user_college
+                        user_col = get_user_college(request.user)
+                        if user_col:
+                            cleaned["college"] = user_col
                     schedule_obj, created = ScheduledPracticeTest.objects.get_or_create(
                         practice_test=cleaned["practice_test"],
                         college=cleaned["college"],
@@ -173,14 +192,226 @@ def admin_practice_test_page(request):
         "practice_test", "college", "course"
     ).order_by("-start_datetime")  # OK Fetch scheduled tests
 
+    schedule_form = SchedulePracticeTestForm()
+
+    if request.user.is_authenticated and request.user.role in ('college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+        if user_col:
+            scheduled_tests = scheduled_tests.filter(college=user_col)
+            schedule_form.fields['college'].queryset = College.objects.filter(pk=user_col.pk)
+            schedule_form.fields['college'].initial = user_col
+            schedule_form.fields['college'].empty_label = None
+            schedule_form.fields['course'].queryset = Course.objects.filter(college_courses__college=user_col)
+            schedule_form.fields['practice_test'].queryset = PracticeTest.objects.all().order_by('title')
+        else:
+            scheduled_tests = scheduled_tests.none()
+            tests = tests.none()
+
     context = {
         "tests": tests,
         "scheduled_tests": scheduled_tests,  # OK Add this to context
         "create_form": PracticeTestForm(),
-        "schedule_form": SchedulePracticeTestForm(),
+        "schedule_form": schedule_form,
+        "domains": Domain.objects.all().order_by("domain_name"),
     }
 
     return render(request, "admin_practice_test.html", context)
+
+
+# ------------------------ Practice Test CRUD ------------------------
+
+@login_required
+@user_passes_test(is_admin)
+@require_http_methods(["GET"])
+def admin_practice_test_detail(request, test_id):
+    """Fetch details of a PracticeTest for editing."""
+    t = get_object_or_404(PracticeTest.objects.select_related("domain"), id=test_id)
+    return JsonResponse({
+        "status": "success",
+        "test": {
+            "id": str(t.id),
+            "title": t.title,
+            "domain_id": str(t.domain.id) if t.domain else "",
+            "domain_name": t.domain.domain_name if t.domain else "",
+            "max_marks": t.max_marks,
+            "passing_marks": t.passing_marks,
+            "duration_minutes": t.duration_minutes,
+        }
+    })
+
+
+@login_required
+@user_passes_test(is_admin)
+@require_http_methods(["POST"])
+def admin_practice_test_update(request, test_id):
+    """Update a PracticeTest."""
+    t = get_object_or_404(PracticeTest, id=test_id)
+    old_title = t.title
+    form = PracticeTestForm(request.POST, instance=t)
+    if not form.is_valid():
+        return JsonResponse({"error": form.errors.as_json()}, status=400)
+
+    inst = form.save()
+    return JsonResponse({
+        "status": "success",
+        "message": f"Practice test '{inst.title}' updated successfully.",
+        "test": {
+            "id": str(inst.id),
+            "title": inst.title,
+            "old_title": old_title,
+            "domain_id": str(inst.domain.id) if inst.domain else "",
+            "domain_name": inst.domain.domain_name if inst.domain else "",
+            "max_marks": inst.max_marks,
+            "passing_marks": inst.passing_marks,
+            "duration_minutes": inst.duration_minutes,
+        }
+    })
+
+
+@login_required
+@user_passes_test(is_admin)
+@require_http_methods(["POST"])
+def admin_practice_test_delete(request, test_id):
+    """Delete a PracticeTest and all associated records."""
+    t = get_object_or_404(PracticeTest, id=test_id)
+    title = t.title
+    t.delete()
+    return JsonResponse({
+        "status": "success",
+        "message": f"Practice test '{title}' deleted successfully."
+    })
+
+
+@login_required
+@user_passes_test(is_admin)
+@require_http_methods(["POST"])
+def admin_import_ai_questions_to_practice_test(request, test_id):
+    """
+    Import questions from centralized AIQuestionBank into PracticeTest.
+    Supports preview mode with exact easy/medium/hard breakdown,
+    regeneration, and approval of selected question_ids.
+    """
+    test = get_object_or_404(PracticeTest, id=test_id)
+    try:
+        data = json.loads(request.body.decode('utf-8'))
+    except Exception:
+        data = request.POST
+
+    action = (data.get('action') or '').strip().lower()
+    is_preview = (action == 'preview') or bool(data.get('preview'))
+    selected_ids = data.get('question_ids', [])
+
+    if selected_ids:
+        questions_pool = list(AIQuestionBank.objects.filter(id__in=selected_ids))
+    else:
+        topic = (data.get('topic') or '').strip()
+        qs = AIQuestionBank.objects.all()
+        if topic and topic.lower() != 'all':
+            qs = qs.filter(Q(topic__iexact=topic) | Q(topic__icontains=topic))
+
+        easy_count = int(data.get('easy_count', 0) or 0)
+        medium_count = int(data.get('medium_count', 0) or 0)
+        hard_count = int(data.get('hard_count', 0) or 0)
+
+        if easy_count > 0 or medium_count > 0 or hard_count > 0:
+            pool_easy = list(qs.filter(difficulty='easy').order_by('?')[:max(0, easy_count)])
+            pool_med = list(qs.filter(difficulty='medium').order_by('?')[:max(0, medium_count)])
+            pool_hard = list(qs.filter(difficulty='hard').order_by('?')[:max(0, hard_count)])
+            questions_pool = pool_easy + pool_med + pool_hard
+
+            total_requested = easy_count + medium_count + hard_count
+            if len(questions_pool) < total_requested:
+                chosen_ids = {q.id for q in questions_pool}
+                needed = total_requested - len(questions_pool)
+                extra = list(qs.exclude(id__in=chosen_ids).order_by('?')[:needed])
+                questions_pool += extra
+                chosen_ids.update(q.id for q in extra)
+                if len(questions_pool) < total_requested:
+                    more = list(AIQuestionBank.objects.exclude(id__in=chosen_ids).order_by('?')[:total_requested - len(questions_pool)])
+                    questions_pool += more
+        else:
+            try:
+                count = max(1, min(200, int(data.get('count', 10))))
+            except ValueError:
+                count = 10
+            questions_pool = list(qs.order_by('?')[:count])
+
+    if not questions_pool:
+        return JsonResponse({
+            'status': 'error',
+            'message': 'No questions found in AI Question Bank matching the selected criteria. Please adjust difficulty counts or topics.'
+        }, status=400)
+
+    # Preview mode: return the sampled questions for review and approval
+    if is_preview:
+        questions_data = []
+        for q in questions_pool:
+            opts = q.options
+            if isinstance(opts, str):
+                try:
+                    opts = json.loads(opts)
+                except Exception:
+                    pass
+            questions_data.append({
+                'id': str(q.id),
+                'question_text': q.question_text,
+                'difficulty': (q.difficulty or 'medium').lower(),
+                'type': q.type or 'MCQ',
+                'marks': float(q.marks or 1.0),
+                'negative_mark': float(q.negative_mark or 0.0),
+                'options': opts,
+                'correct_answer': q.correct_answer,
+                'explanation': q.explanation or '',
+                'topic': q.topic or '',
+            })
+        return JsonResponse({
+            'status': 'success',
+            'action': 'preview',
+            'questions': questions_data,
+            'counts': {
+                'easy': sum(1 for q in questions_pool if (q.difficulty or '').lower() == 'easy'),
+                'medium': sum(1 for q in questions_pool if (q.difficulty or '').lower() == 'medium'),
+                'hard': sum(1 for q in questions_pool if (q.difficulty or '').lower() == 'hard'),
+                'total': len(questions_pool),
+            }
+        })
+
+    # Approve & Import mode: commit questions to PracticeTest
+    created_questions = []
+    with transaction.atomic():
+        for q in questions_pool:
+            raw_type = (q.type or 'MCQ').strip().upper()
+            if raw_type in ('CODE', 'CODING'):
+                ptype = 'CODE'
+            elif raw_type in ('TF', 'TRUEFALSE', 'TRUE_FALSE'):
+                ptype = 'TF'
+            elif raw_type in ('DESC', 'DESCRIPTIVE'):
+                ptype = 'DESC'
+            else:
+                ptype = 'MCQ'
+
+            created_questions.append(PracticeQuestion(
+                practice_test=test,
+                question_text=q.question_text,
+                type=ptype,
+                marks=float(q.marks or 1.0),
+                negative_mark=float(q.negative_mark or 0.0),
+                options=q.options,
+                correct_answer=q.correct_answer,
+                input_example=q.input_example,
+                expected_output=q.expected_output,
+                test_cases=q.test_cases,
+            ))
+        PracticeQuestion.objects.bulk_create(created_questions)
+
+    new_total = PracticeQuestion.objects.filter(practice_test=test).count()
+    return JsonResponse({
+        'status': 'success',
+        'message': f'Successfully approved and added {len(created_questions)} AI questions to "{test.title}"! (Test now has {new_total} total questions).',
+        'added_count': len(created_questions),
+        'total_count': new_total,
+    })
 
 
 # ------------------------ Admin: Questions by NAME ------------------------
@@ -244,6 +475,14 @@ def practice_api_add_question_by_name(request, test_title):
 
         if qtype not in ("MCQ", "TF", "DESC", "CODE") or not question_text:
             return JsonResponse({"error": "Provide question_text and valid type (MCQ/TF/DESC/CODE)."}, status=400)
+        if qtype == "CODE" and request.user.role != 'admin':
+            from college.permissions import get_user_college
+            from college.models import CollegeFeatureAccess
+            college = get_user_college(request.user)
+            if college:
+                features = CollegeFeatureAccess.get_for_college(college)
+                if not features.is_subscription_valid() or not getattr(features, 'enable_compiler', True):
+                    return JsonResponse({"error": "Coding Challenge questions cannot be configured because the Online Code Compiler module is disabled for your institution."}, status=403)
         if qtype in ("MCQ", "TF") and not correct_answer:
             return JsonResponse({"error": "correct_answer is required for MCQ/TF."}, status=400)
         if qtype == "DESC" and not (expected_keywords or min_characters):
@@ -300,6 +539,14 @@ def practice_api_add_question(request, test_id):
 
         if qtype not in ("MCQ", "TF", "DESC", "CODE") or not question_text:
             return JsonResponse({"error": "Provide question_text and valid type (MCQ/TF/DESC/CODE)."}, status=400)
+        if qtype == "CODE" and request.user.role != 'admin':
+            from college.permissions import get_user_college
+            from college.models import CollegeFeatureAccess
+            college = get_user_college(request.user)
+            if college:
+                features = CollegeFeatureAccess.get_for_college(college)
+                if not features.is_subscription_valid() or not getattr(features, 'enable_compiler', True):
+                    return JsonResponse({"error": "Coding Challenge questions cannot be configured because the Online Code Compiler module is disabled for your institution."}, status=403)
         if qtype in ("MCQ", "TF") and not correct_answer:
             return JsonResponse({"error": "correct_answer is required for MCQ/TF."}, status=400)
         if qtype == "DESC" and not (expected_keywords or min_characters):
@@ -504,6 +751,12 @@ def admin_schedule_detail(request, schedule_id):
         "practice_test", "college", "course"
     ), id=schedule_id)
 
+    if request.user.role in ('college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+        if user_col and s.college != user_col:
+            return JsonResponse({"error": "Unauthorized access to schedule of another college."}, status=403)
+
     def to_local_for_input(dt):
         if not dt:
             return ""
@@ -538,6 +791,11 @@ def admin_schedule_update(request, schedule_id):
     Returns JSON with the fields the JS uses to update the row.
     """
     s = get_object_or_404(ScheduledPracticeTest, id=schedule_id)
+    if request.user.role in ('college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+        if user_col and s.college != user_col:
+            return JsonResponse({"error": "Unauthorized access to schedule of another college."}, status=403)
     post_data = request.POST.copy()
     if ("college" not in post_data or not post_data["college"]) and s.college:
         post_data["college"] = str(s.college.id)
@@ -582,6 +840,11 @@ def admin_schedule_delete(request, schedule_id):
     Deletes schedule and returns JSON success. JS will remove the row.
     """
     s = get_object_or_404(ScheduledPracticeTest, id=schedule_id)
+    if request.user.role in ('college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+        if user_col and s.college != user_col:
+            return JsonResponse({"error": "Unauthorized access to schedule of another college."}, status=403)
     s.delete()
     return JsonResponse({"message": "Schedule deleted."})
 

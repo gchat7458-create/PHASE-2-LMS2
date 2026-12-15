@@ -18,6 +18,7 @@ urlpatterns = [
     path('api/add-question/<uuid:exam_id>/', views.add_question, name='admin_add_question'),
     path('api/update-question/<uuid:exam_id>/<int:question_id>/', views.update_question, name='admin_update_question'),
     path('api/delete-question/<uuid:exam_id>/<int:question_id>/', views.delete_question, name='admin_delete_question'),
+    path('api/bulk-delete-questions/<uuid:exam_id>/', views.bulk_delete_questions, name='admin_bulk_delete_questions'),
 
     # Schedule Exam (AJAX)
     path('api/schedule-exam/<uuid:exam_id>/', views.schedule_exam, name='admin_schedule_exam'),
@@ -54,15 +55,18 @@ urlpatterns = [
     path('api/student/exam/live-update/', views.student_live_update, name='student_live_update'),
     path('student/exam/live-update/', views.student_live_update, name='student_live_update_direct'),
     path('api/student/exam/<uuid:scheduled_exam_id>/submit/', views.submit_exam, name='submit_exam'),
+    path('thank-you/', views.student_exam_thank_you, name='student_exam_thank_you'),
     path('api/student/exam/results/', views.get_student_exam_results, name='get_student_exam_results'),
     path('result/', views.view_exam_result, name='view_exam_result'),
     path('api/result/<int:result_id>/', views.get_exam_result_detail, name='get_exam_result_detail'),
     path('performance/', views.performance_page, name='student_performance'),
     path('api/performance/', views.api_student_performance, name='api_student_performance'),
 
-    # Bulk Upload
+    # Bulk Upload & AI Question Import
     path("admin/exams/download/<uuid:pk>/", views.admin_download_exam_paper, name="admin_download_exam_paper"),
     path("admin/exams/bulk-upload/<uuid:exam_id>/", views.admin_bulk_upload_questions, name="admin_bulk_upload_questions"),
+    path("admin/exams/import-ai-questions/<uuid:exam_id>/", views.admin_import_ai_questions_to_exam, name="admin_import_ai_questions_to_exam"),
+    path("admin/ai-bank-summary/", views.admin_ai_bank_summary_api, name="admin_ai_bank_summary_api"),
 
     # Code Compiler for Exams
      path(

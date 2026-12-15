@@ -5,7 +5,11 @@
 
 {% block extra_head %}
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+<<<<<<< Updated upstream
 <link rel="stylesheet" href="{% static 'css/tpo_student_performance.css' %}?v=5.1" nonce="{{ request.csp_nonce }}">
+=======
+<link rel="stylesheet" href="{% static 'css/tpo_student_performance.css' %}?v=5.2" nonce="{{ request.csp_nonce }}">
+>>>>>>> Stashed changes
 {% endblock %}
 
 {% block content %}
@@ -28,68 +32,189 @@
   <form method="get" class="perf-filter-card" id="perfFilterForm">
     <div class="filter-field-group">
       <label><i class="fas fa-graduation-cap"></i> Course:</label>
-      <select name="course" class="filter-select">
-        <option value="">All Courses</option>
-        {% for course in courses %}
-          <option value="{{ course.id }}" {% if selected_course == course.id|stringformat:"s" %}selected{% endif %}>{{ course.name }}</option>
-        {% endfor %}
-      </select>
+      <div class="tpo-multiselect" data-default-label="All Courses" data-plural-label="Courses">
+        <button type="button" class="tpo-ms-trigger" aria-expanded="false">
+          <span class="tpo-ms-text">All Courses</span>
+          <i class="fas fa-chevron-down tpo-ms-arrow"></i>
+        </button>
+        <div class="tpo-ms-dropdown">
+          <div class="tpo-ms-toolbar">
+            <input type="text" class="tpo-ms-search" placeholder="Search courses...">
+            <label class="tpo-ms-select-all">
+              <input type="checkbox" class="tpo-ms-all-cb">
+              <span>Select All</span>
+            </label>
+          </div>
+          <div class="tpo-ms-options">
+            {% for course in courses %}
+              <label class="tpo-ms-option">
+                <input type="checkbox" name="course" value="{{ course.id }}" {% if course.id|stringformat:"s" in selected_courses %}checked{% endif %}>
+                <span>{{ course.name }}</span>
+              </label>
+            {% empty %}
+              <div class="tpo-ms-empty">No courses found</div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="filter-field-group">
       <label><i class="fas fa-layer-group"></i> Year:</label>
-      <select name="year" class="filter-select">
-        <option value="">All Years</option>
-        {% for y in years %}
-          <option value="{{ y }}" {% if selected_year == y|stringformat:"s" %}selected{% endif %}>Year {{ y }}</option>
-        {% endfor %}
-      </select>
+      <div class="tpo-multiselect" data-default-label="All Years" data-plural-label="Years">
+        <button type="button" class="tpo-ms-trigger" aria-expanded="false">
+          <span class="tpo-ms-text">All Years</span>
+          <i class="fas fa-chevron-down tpo-ms-arrow"></i>
+        </button>
+        <div class="tpo-ms-dropdown">
+          <div class="tpo-ms-toolbar">
+            <label class="tpo-ms-select-all">
+              <input type="checkbox" class="tpo-ms-all-cb">
+              <span>Select All</span>
+            </label>
+          </div>
+          <div class="tpo-ms-options">
+            {% for y in years %}
+              <label class="tpo-ms-option">
+                <input type="checkbox" name="year" value="{{ y }}" {% if y|stringformat:"s" in selected_years %}checked{% endif %}>
+                <span>Year {{ y }}</span>
+              </label>
+            {% empty %}
+              <div class="tpo-ms-empty">No years found</div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="filter-field-group">
       <label><i class="fas fa-clock"></i> Semester:</label>
-      <select name="semester" class="filter-select">
-        <option value="">All Semesters</option>
-        {% for s in semesters %}
-          <option value="{{ s }}" {% if selected_semester == s|stringformat:"s" %}selected{% endif %}>Semester {{ s }}</option>
-        {% endfor %}
-      </select>
+      <div class="tpo-multiselect" data-default-label="All Semesters" data-plural-label="Semesters">
+        <button type="button" class="tpo-ms-trigger" aria-expanded="false">
+          <span class="tpo-ms-text">All Semesters</span>
+          <i class="fas fa-chevron-down tpo-ms-arrow"></i>
+        </button>
+        <div class="tpo-ms-dropdown">
+          <div class="tpo-ms-toolbar">
+            <label class="tpo-ms-select-all">
+              <input type="checkbox" class="tpo-ms-all-cb">
+              <span>Select All</span>
+            </label>
+          </div>
+          <div class="tpo-ms-options">
+            {% for s in semesters %}
+              <label class="tpo-ms-option">
+                <input type="checkbox" name="semester" value="{{ s }}" {% if s|stringformat:"s" in selected_semesters %}checked{% endif %}>
+                <span>Semester {{ s }}</span>
+              </label>
+            {% empty %}
+              <div class="tpo-ms-empty">No semesters found</div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="filter-field-group">
       <label><i class="fas fa-file-signature"></i> Select Assessment:</label>
-      <select name="exam" class="filter-select">
-        <option value="">All Assessments</option>
-        {% for e in available_exams %}
-          <option value="{{ e.exam_title }}" {% if selected_exam == e.exam_title %}selected{% endif %}>{{ e.exam_title }}</option>
-        {% endfor %}
-      </select>
+      <div class="tpo-multiselect" data-default-label="All Assessments" data-plural-label="Assessments">
+        <button type="button" class="tpo-ms-trigger" aria-expanded="false">
+          <span class="tpo-ms-text">All Assessments</span>
+          <i class="fas fa-chevron-down tpo-ms-arrow"></i>
+        </button>
+        <div class="tpo-ms-dropdown">
+          <div class="tpo-ms-toolbar">
+            <input type="text" class="tpo-ms-search" placeholder="Search assessments...">
+            <label class="tpo-ms-select-all">
+              <input type="checkbox" class="tpo-ms-all-cb">
+              <span>Select All</span>
+            </label>
+          </div>
+          <div class="tpo-ms-options">
+            {% for e in available_exams %}
+              <label class="tpo-ms-option">
+                <input type="checkbox" name="exam" value="{{ e.exam_title }}" {% if e.exam_title in selected_exams %}checked{% endif %}>
+                <span>{{ e.exam_title }}</span>
+              </label>
+            {% empty %}
+              <div class="tpo-ms-empty">No assessments found</div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="filter-field-group">
       <label><i class="fas fa-laptop-code"></i> Select Practice Test:</label>
-      <select name="practice" class="filter-select">
-        <option value="">All Practice Tests</option>
-        {% for p in available_practice_tests %}
-          <option value="{{ p.practice_title }}" {% if selected_practice == p.practice_title %}selected{% endif %}>{{ p.practice_title }}</option>
-        {% endfor %}
-      </select>
+      <div class="tpo-multiselect" data-default-label="All Practice Tests" data-plural-label="Practice Tests">
+        <button type="button" class="tpo-ms-trigger" aria-expanded="false">
+          <span class="tpo-ms-text">All Practice Tests</span>
+          <i class="fas fa-chevron-down tpo-ms-arrow"></i>
+        </button>
+        <div class="tpo-ms-dropdown">
+          <div class="tpo-ms-toolbar">
+            <input type="text" class="tpo-ms-search" placeholder="Search practice tests...">
+            <label class="tpo-ms-select-all">
+              <input type="checkbox" class="tpo-ms-all-cb">
+              <span>Select All</span>
+            </label>
+          </div>
+          <div class="tpo-ms-options">
+            {% for p in available_practice_tests %}
+              <label class="tpo-ms-option">
+                <input type="checkbox" name="practice" value="{{ p.practice_title }}" {% if p.practice_title in selected_practices %}checked{% endif %}>
+                <span>{{ p.practice_title }}</span>
+              </label>
+            {% empty %}
+              <div class="tpo-ms-empty">No practice tests found</div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="filter-field-group">
       <label><i class="fas fa-calendar-day"></i> Date Conducted:</label>
-      <select name="date_filter" class="filter-select">
-        <option value="all" {% if date_filter == "all" %}selected{% endif %}>All Time</option>
-        <option value="today" {% if date_filter == "today" %}selected{% endif %}> Conducted Today</option>
-        <option value="yesterday" {% if date_filter == "yesterday" %}selected{% endif %}> Conducted Yesterday</option>
-        <option value="this_week" {% if date_filter == "this_week" %}selected{% endif %}> This Week</option>
-        <option value="this_month" {% if date_filter == "this_month" %}selected{% endif %}> This Month</option>
-      </select>
+      <div class="tpo-multiselect" data-default-label="All Time" data-plural-label="Date Ranges">
+        <button type="button" class="tpo-ms-trigger" aria-expanded="false">
+          <span class="tpo-ms-text">All Time</span>
+          <i class="fas fa-chevron-down tpo-ms-arrow"></i>
+        </button>
+        <div class="tpo-ms-dropdown">
+          <div class="tpo-ms-toolbar">
+            <label class="tpo-ms-select-all">
+              <input type="checkbox" class="tpo-ms-all-cb">
+              <span>Select All</span>
+            </label>
+          </div>
+          <div class="tpo-ms-options">
+            <label class="tpo-ms-option">
+              <input type="checkbox" name="date_filter" value="today" {% if "today" in selected_dates %}checked{% endif %}>
+              <span>Conducted Today</span>
+            </label>
+            <label class="tpo-ms-option">
+              <input type="checkbox" name="date_filter" value="yesterday" {% if "yesterday" in selected_dates %}checked{% endif %}>
+              <span>Conducted Yesterday</span>
+            </label>
+            <label class="tpo-ms-option">
+              <input type="checkbox" name="date_filter" value="this_week" {% if "this_week" in selected_dates %}checked{% endif %}>
+              <span>This Week</span>
+            </label>
+            <label class="tpo-ms-option">
+              <input type="checkbox" name="date_filter" value="this_month" {% if "this_month" in selected_dates %}checked{% endif %}>
+              <span>This Month</span>
+            </label>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="filter-actions-group">
       <button type="submit" class="btn-primary-filter"><i class="fas fa-filter"></i> Filter</button>
-      <a href="{% url 'download_performance_excel' %}?course={{ selected_course }}&year={{ selected_year }}&semester={{ selected_semester }}" class="btn-excel-export">
+      <a id="tpoExportExcelLink"
+         href="{% url 'download_performance_excel' %}"
+         data-base-url="{% url 'download_performance_excel' %}"
+         class="btn-excel-export">
         <i class="fas fa-file-excel"></i> Export Excel
       </a>
       <a href="{% url 'tpo_student_performance' %}" class="btn-reset-filter"><i class="fas fa-undo"></i> Reset</a>
@@ -297,16 +422,35 @@
   <div class="perf-table-card">
     <div class="table-card-head">
       <h3><i class="fas fa-user-graduate"></i> Student Academic Performance Directory</h3>
-      <div class="search-box-wrap">
-        <i class="fas fa-search search-icon"></i>
-        <input type="text" id="perfSearchInput" placeholder="Search student name, USN...">
+      <div class="table-head-actions">
+        <button type="button" id="tpoDownloadSelectedBtn" class="btn-download-selected" disabled title="Select one or more students to download report">
+          <i class="fas fa-file-excel"></i>
+          <span>Download Report</span>
+          <span class="selected-count-pill" id="selectedStudentCount">0</span>
+        </button>
+        <button type="button" id="tpoClearSelectionBtn" class="btn-clear-selected" style="display: none;" title="Clear selected students">
+          <i class="fas fa-times"></i> Clear
+        </button>
+        <div class="search-box-wrap">
+          <i class="fas fa-search search-icon"></i>
+          <input type="text" id="perfSearchInput" placeholder="Search student name, USN...">
+        </div>
       </div>
     </div>
+
+    <form id="tpoSelectedReportForm" method="post" action="{% url 'download_selected_students_report_excel' %}" style="display:none;">
+      {% csrf_token %}
+      <input type="hidden" name="students" id="tpoSelectedStudentsInput" value="">
+      <div id="tpoSelectedFilterParams"></div>
+    </form>
 
     <div class="table-scroll-container">
       <table class="perf-data-table">
         <thead>
           <tr>
+            <th class="col-select">
+              <input type="checkbox" id="selectAllStudentsCb" class="student-select-cb" title="Select all visible students" aria-label="Select all visible students">
+            </th>
             <th>#</th>
             <th>Student Name</th>
             <th>USN</th>
@@ -322,7 +466,10 @@
         <tbody id="perfTableBody">
           {% if students %}
             {% for data in students %}
-              <tr>
+              <tr data-student-id="{{ data.student_id }}">
+                <td class="col-select">
+                  <input type="checkbox" class="student-select-cb row-student-cb" value="{{ data.student_id }}" aria-label="Select {{ data.name }}">
+                </td>
                 <td>{{ forloop.counter }}</td>
                 <td class="student-name-cell">
                   <div class="name-avatar-wrap">
@@ -378,7 +525,7 @@
             {% endfor %}
           {% else %}
             <tr>
-              <td colspan="10" class="no-records-cell">No student performance records found for {{ college.name }}.</td>
+              <td colspan="11" class="no-records-cell">No student performance records found for {{ college.name }}.</td>
             </tr>
           {% endif %}
         </tbody>
@@ -407,6 +554,9 @@
           <span class="modal-subtag" id="perfModalCourse">Course</span>
         </div>
       </div>
+      <button type="button" id="modalDownloadStudentReportBtn" class="btn-modal-download-report" style="display:none;">
+        <i class="fas fa-file-excel"></i> Download Report
+      </button>
     </div>
 
     <div class="modal-tabs-body">
@@ -519,5 +669,9 @@
   window.perfChartData = JSON.parse('{{ chart_data_json|escapejs }}');
 </script>
 
+<<<<<<< Updated upstream
 <script src="{% static 'js/tpo_student_performance.js' %}?v=5.1" nonce="{{ request.csp_nonce }}"></script>
+=======
+<script src="{% static 'js/tpo_student_performance.js' %}?v=5.4" nonce="{{ request.csp_nonce }}"></script>
+>>>>>>> Stashed changes
 {% endblock %}

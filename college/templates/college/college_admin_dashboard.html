@@ -1,0 +1,1234 @@
+{% extends 'admin_base.html' %}
+{% load static %}
+
+{% block title %}{{ college.name }} — Administrator Portal{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<link rel="stylesheet" href="{% static 'css/toast.css' %}">
+
+<style>
+  /* Header Title Area */
+  .cad-header {
+    margin-bottom: 1.75rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+  }
+  .cad-header h1 {
+    font-size: 1.65rem;
+    font-weight: 700;
+    color: #0f172a;
+    margin: 0 0 0.25rem 0;
+  }
+  .cad-header p {
+    color: #64748b;
+    margin: 0;
+    font-size: 0.95rem;
+  }
+
+  /* Messages Alert */
+  .alert-banner {
+    padding: 0.85rem 1.25rem;
+    border-radius: 10px;
+    margin-bottom: 1.5rem;
+    font-size: 0.9rem;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .alert-success { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+  .alert-error, .alert-danger { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
+  .alert-warning { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+
+  /* Stats Grid */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1.25rem;
+    margin-bottom: 2rem;
+  }
+  .stat-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 1.25rem;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.02);
+  }
+  .stat-icon {
+    width: 46px;
+    height: 46px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.35rem;
+    flex-shrink: 0;
+  }
+  .stat-value {
+    font-size: 1.55rem;
+    font-weight: 700;
+    color: #0f172a;
+    line-height: 1.2;
+  }
+  .stat-label {
+    font-size: 0.825rem;
+    color: #64748b;
+    font-weight: 500;
+  }
+
+  /* Quick Actions Bar for Exams and Practice Tests */
+  .quick-tools-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 0.75rem;
+    margin-bottom: 2rem;
+  }
+  .tool-btn {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.75rem 1rem;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    color: #1e293b;
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 0.875rem;
+    transition: all 0.15s ease;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.02);
+  }
+  .tool-btn:hover {
+    border-color: #4f46e5;
+    color: #4f46e5;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);
+  }
+
+  /* Navigation Tabs */
+  .tabs-wrapper {
+    display: flex;
+    gap: 0.5rem;
+    border-bottom: 2px solid #e2e8f0;
+    margin-bottom: 1.75rem;
+    overflow-x: auto;
+  }
+  .tab-item {
+    padding: 0.75rem 1.25rem;
+    font-weight: 600;
+    font-size: 0.9rem;
+    color: #64748b;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -2px;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+    background: none;
+    border-top: none;
+    border-left: none;
+    border-right: none;
+  }
+  .tab-item:hover { color: #1e293b; }
+  .tab-item.active {
+    color: #4f46e5;
+    border-bottom-color: #4f46e5;
+  }
+
+  /* Content Cards */
+  .content-box {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.02);
+    padding: 1.5rem;
+    margin-bottom: 1.75rem;
+  }
+  .box-title {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: #0f172a;
+    margin-top: 0;
+    margin-bottom: 1.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* Forms */
+  .form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 0.85rem;
+    margin-bottom: 1rem;
+  }
+  .form-group label {
+    display: block;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #334155;
+    margin-bottom: 0.3rem;
+  }
+  .form-control, .form-select {
+    width: 100%;
+    padding: 0.55rem 0.75rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-size: 0.875rem;
+    color: #0f172a;
+    background-color: #ffffff;
+    box-sizing: border-box;
+  }
+  .form-control:focus, .form-select:focus {
+    outline: none;
+    border-color: #4f46e5;
+    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+  }
+  .btn-submit {
+    background: #4f46e5;
+    color: #ffffff;
+    padding: 0.6rem 1.25rem;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 0.875rem;
+    border: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .btn-submit:hover { background: #4338ca; }
+
+  /* Tables */
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+  }
+  .data-table th {
+    background: #f8fafc;
+    color: #475569;
+    font-weight: 600;
+    text-transform: uppercase;
+    font-size: 0.725rem;
+    letter-spacing: 0.05em;
+    padding: 0.75rem 1rem;
+    text-align: left;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .data-table td {
+    padding: 0.8rem 1rem;
+    border-bottom: 1px solid #f1f5f9;
+    color: #334155;
+    vertical-align: middle;
+  }
+  .data-table tr:hover td { background: #f8fafc; }
+  .btn-delete-item {
+    background: #fee2e2;
+    color: #b91c1c;
+    border: none;
+    padding: 0.3rem 0.6rem;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  /* Modules Grid */
+  .modules-card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 1rem;
+  }
+  .module-item {
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 1.15rem;
+    display: flex;
+    gap: 0.85rem;
+    align-items: flex-start;
+    background: #ffffff;
+  }
+  .module-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+    flex-shrink: 0;
+  }
+  .module-info h4 {
+    margin: 0 0 0.2rem 0;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #0f172a;
+  }
+  .module-info p {
+    margin: 0 0 0.4rem 0;
+    font-size: 0.775rem;
+    color: #64748b;
+  }
+  .badge-enabled {
+    background: #dcfce7;
+    color: #15803d;
+    font-size: 0.7rem;
+    padding: 0.15rem 0.5rem;
+    border-radius: 6px;
+    font-weight: 600;
+    display: inline-block;
+  }
+  .badge-disabled {
+    background: #f1f5f9;
+    color: #94a3b8;
+    font-size: 0.7rem;
+    padding: 0.15rem 0.5rem;
+    border-radius: 6px;
+    font-weight: 600;
+    display: inline-block;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div style="max-width: 1350px; margin: 0 auto;">
+
+  <!-- Header -->
+  <div class="cad-header">
+    <div>
+      <h1>{{ college.name }} — College Admin Portal</h1>
+      <p>Manage your students, teachers, and placement officers, plus create & schedule exams and tests.</p>
+    </div>
+  </div>
+
+  <!-- Messages -->
+  {% if messages %}
+    {% for msg in messages %}
+      <div class="alert-banner alert-{{ msg.tags }}">
+        <i class="fa-solid fa-circle-info"></i>
+        <span>{{ msg }}</span>
+      </div>
+    {% endfor %}
+  {% endif %}
+
+  <!-- Quick Actions for Exams and Practice Tests -->
+  <div class="quick-tools-grid">
+    {% if not features or features.enable_exams %}
+    <a href="{% url 'admin_assessment_page' %}" class="tool-btn">
+      <i class="fa-solid fa-file-signature" style="color: #4f46e5; font-size: 1.1rem;"></i>
+      <span>Assessments & Exams</span>
+    </a>
+    {% endif %}
+
+    {% if not features or features.enable_practice_tests %}
+    <a href="{% url 'admin_practice_test' %}" class="tool-btn">
+      <i class="fa-solid fa-list-check" style="color: #10b981; font-size: 1.1rem;"></i>
+      <span>Practice Tests</span>
+    </a>
+    {% endif %}
+
+    {% if not features or features.enable_pre_assessment %}
+    <a href="{% url 'pre_assessment_admin' %}" class="tool-btn">
+      <i class="fa-solid fa-clipboard-check" style="color: #b45309; font-size: 1.1rem;"></i>
+      <span>Pre-Assessment</span>
+    </a>
+    {% endif %}
+
+    {% if not features or features.enable_trainer_sessions %}
+    <a href="{% url 'admin_schedule_page' %}" class="tool-btn">
+      <i class="fa-solid fa-calendar-days" style="color: #0284c7; font-size: 1.1rem;"></i>
+      <span>Session Schedules</span>
+    </a>
+    {% endif %}
+
+    <a href="{% url 'admin_student_performance_page' %}" class="tool-btn">
+      <i class="fa-solid fa-chart-line" style="color: #f59e0b; font-size: 1.1rem;"></i>
+      <span>Student Performance</span>
+    </a>
+
+    {% if not features or features.enable_attendance %}
+    <a href="{% url 'admin_attendance_page' %}" class="tool-btn">
+      <i class="fa-solid fa-clipboard-user" style="color: #8b5cf6; font-size: 1.1rem;"></i>
+      <span>Attendance Records</span>
+    </a>
+    {% endif %}
+
+    {% if not features or features.enable_materials %}
+    <a href="{% url 'admin_material_page' %}" class="tool-btn">
+      <i class="fa-solid fa-book" style="color: #06b6d4; font-size: 1.1rem;"></i>
+      <span>Course Materials</span>
+    </a>
+    {% endif %}
+
+    {% if not features or features.enable_company_prep %}
+    <a href="{% url 'company_prep:admin_placement' %}" class="tool-btn">
+      <i class="fa-solid fa-building-user" style="color: #166534; font-size: 1.1rem;"></i>
+      <span>Placement Prep</span>
+    </a>
+    {% endif %}
+  </div>
+
+  <!-- Key Stats Cards -->
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-icon" style="background: #e0e7ff; color: #4338ca;">
+        <i class="fa-solid fa-user-graduate"></i>
+      </div>
+      <div>
+        <div class="stat-value">{{ total_students }}</div>
+        <div class="stat-label">Enrolled Students</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon" style="background: #dcfce7; color: #15803d;">
+        <i class="fa-solid fa-chalkboard-user"></i>
+      </div>
+      <div>
+        <div class="stat-value">{{ total_trainers }}</div>
+        <div class="stat-label">Teachers / Faculty</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon" style="background: #e0f2fe; color: #0284c7;">
+        <i class="fa-solid fa-briefcase"></i>
+      </div>
+      <div>
+        <div class="stat-value">{{ total_tpos }}</div>
+        <div class="stat-label">Placement Officers (TPO)</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon" style="background: #fef3c7; color: #d97706;">
+        <i class="fa-solid fa-book-bookmark"></i>
+      </div>
+      <div>
+        <div class="stat-value">{{ courses.count }}</div>
+        <div class="stat-label">Active Courses</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tabs Navigation -->
+  <div class="tabs-wrapper">
+    <button class="tab-item active" onclick="switchTab('tab-students', this)">
+      <i class="fa-solid fa-user-graduate"></i> Students Management
+    </button>
+    <button class="tab-item" onclick="switchTab('tab-trainers', this)">
+      <i class="fa-solid fa-chalkboard-user"></i> Teachers & Faculty
+    </button>
+    <button class="tab-item" onclick="switchTab('tab-tpo', this)">
+      <i class="fa-solid fa-user-tie"></i> TPO Officers
+    </button>
+    <button class="tab-item" onclick="switchTab('tab-modules', this)">
+      <i class="fa-solid fa-cubes"></i> Subscribed Features
+    </button>
+  </div>
+
+  <!-- ================= TAB 1: STUDENTS MANAGEMENT ================= -->
+  <div id="tab-students" class="tab-content">
+    
+    <!-- Single & Bulk Registration Cards -->
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 1.5rem; margin-bottom: 2rem;">
+      
+      <!-- Individual Registration -->
+      <div class="content-box">
+        <div class="box-title">
+          <span><i class="fa-solid fa-user-plus" style="color: #4f46e5;"></i> Add Individual Student</span>
+        </div>
+        <form method="POST">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="add_student">
+          
+          <div class="form-grid">
+            <div class="form-group">
+              <label>Full Name *</label>
+              {{ student_form.first_name }}
+            </div>
+            <div class="form-group">
+              <label>Email Address *</label>
+              {{ student_form.email }}
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="form-group">
+              <label>University Seat Number (USN) *</label>
+              {{ student_form.usn }}
+            </div>
+            <div class="form-group">
+              <label>Mobile Number *</label>
+              {{ student_form.mobile_number }}
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="form-group">
+              <label>Course *</label>
+              {{ student_form.course }}
+            </div>
+            <div class="form-group">
+              <label>Section *</label>
+              {{ student_form.section }}
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="form-group">
+              <label>Academic Year *</label>
+              {{ student_form.year }}
+            </div>
+            <div class="form-group">
+              <label>Semester *</label>
+              {{ student_form.semester }}
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="form-group">
+              <label>Gender *</label>
+              {{ student_form.gender }}
+            </div>
+            <div class="form-group">
+              <label>Year of Passing *</label>
+              {{ student_form.batch_year }}
+            </div>
+          </div>
+
+          <div class="form-group" style="margin-bottom: 1rem;">
+            <label>Set Password (Optional)</label>
+            {{ student_form.password }}
+          </div>
+
+          <button type="submit" class="btn-submit">
+            <i class="fa-solid fa-plus"></i> Register Student
+          </button>
+        </form>
+      </div>
+
+      <!-- Bulk Excel Import -->
+      <div class="content-box">
+        <div class="box-title">
+          <span><i class="fa-solid fa-file-excel" style="color: #10b981;"></i> Bulk Import Students</span>
+          <a href="{% url 'download_student_template' %}" style="font-size: 0.8rem; color: #4f46e5; text-decoration: none; font-weight: 600;">
+            <i class="fa-solid fa-download"></i> Sample Excel
+          </a>
+        </div>
+        <p style="color: #64748b; font-size: 0.825rem; line-height: 1.5; margin-bottom: 1.25rem;">
+          Upload an Excel file (.xlsx) with columns: <code>first_name, email, usn, course, section, semester, year, year_of_passing, gender, mobile_number</code>.
+          All students will automatically be registered under <strong>{{ college.name }}</strong>.
+        </p>
+        <form method="POST" enctype="multipart/form-data">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="bulk_students">
+          <div class="form-group" style="margin-bottom: 1.25rem;">
+            {{ bulk_form.excel_file }}
+          </div>
+          <button type="submit" class="btn-submit" style="background: #10b981;">
+            <i class="fa-solid fa-cloud-arrow-up"></i> Upload & Import Students
+          </button>
+        </form>
+      </div>
+
+    </div>
+
+    <!-- Enrolled Students Table -->
+    <div class="content-box">
+      <div class="box-title">
+        <span><i class="fa-solid fa-users"></i> Enrolled Students Directory ({{ total_students }})</span>
+        
+        <form method="GET" style="display: flex; gap: 0.5rem; align-items: center;">
+          <input type="text" name="q" value="{{ student_search }}" placeholder="Search by USN, Name, Email..." class="form-control" style="width: 240px; padding: 0.4rem 0.75rem; font-size: 0.85rem;">
+          <button type="submit" class="btn-submit" style="padding: 0.45rem 0.9rem; font-size: 0.85rem;">
+            <i class="fa-solid fa-magnifying-glass"></i>
+          </button>
+          {% if student_search %}
+            <a href="{% url 'college_admin_dashboard' %}" style="font-size: 0.8rem; color: #64748b;">Clear</a>
+          {% endif %}
+        </form>
+      </div>
+
+      <div style="overflow-x: auto;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>USN</th>
+              <th>Student Name</th>
+              <th>Email</th>
+              <th>Course</th>
+              <th>Year / Sem</th>
+              <th>Section</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for sp in students_page %}
+            <tr id="student-row-{{ sp.id }}">
+              <td style="font-weight: 700; color: #4338ca;">{{ sp.usn }}</td>
+              <td style="font-weight: 600;">{{ sp.user.first_name }}</td>
+              <td>{{ sp.user.email }}</td>
+              <td>{{ sp.course.name }}</td>
+              <td>Year {{ sp.year }} &bull; Sem {{ sp.semester }}</td>
+              <td>Section {{ sp.section.name }}</td>
+              <td>
+                <button type="button" class="btn-delete-item" onclick="deleteStudent('{{ sp.id }}', '{{ sp.user.first_name|escapejs }}')">
+                  <i class="fa-solid fa-trash"></i> Delete
+                </button>
+              </td>
+            </tr>
+            {% empty %}
+            <tr>
+              <td colspan="7" style="text-align: center; padding: 2.5rem; color: #94a3b8;">
+                No students found matching your criteria.
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {% if students_page.has_other_pages %}
+      <div style="display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1.25rem;">
+        {% if students_page.has_previous %}
+          <a href="?page={{ students_page.previous_page_number }}{% if student_search %}&q={{ student_search }}{% endif %}" class="btn-submit" style="background: #e2e8f0; color: #334155; padding: 0.4rem 0.8rem; font-size: 0.8rem;">Previous</a>
+        {% endif %}
+        <span style="font-size: 0.85rem; color: #64748b; padding: 0.4rem 0.5rem;">Page {{ students_page.number }} of {{ students_page.paginator.num_pages }}</span>
+        {% if students_page.has_next %}
+          <a href="?page={{ students_page.next_page_number }}{% if student_search %}&q={{ student_search }}{% endif %}" class="btn-submit" style="background: #e2e8f0; color: #334155; padding: 0.4rem 0.8rem; font-size: 0.8rem;">Next</a>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+
+  </div>
+
+  <!-- ================= TAB 2: TEACHERS & FACULTY ================= -->
+  <div id="tab-trainers" class="tab-content" style="display: none;">
+    
+    <div class="content-box">
+      <div class="box-title">
+        <span><i class="fa-solid fa-chalkboard-user" style="color: #4f46e5;"></i> Add Teacher / Faculty Member</span>
+      </div>
+      <p style="color: #64748b; font-size: 0.85rem; margin-top: -0.5rem; margin-bottom: 1.25rem;">
+        Teachers added here have an institution-scoped account. You can select exactly which platform features this teacher can access.
+      </p>
+      <form method="POST">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="add_faculty">
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Full Name *</label>
+            {{ faculty_form.first_name }}
+          </div>
+          <div class="form-group">
+            <label>Official Email *</label>
+            {{ faculty_form.email }}
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Mobile Number *</label>
+            {{ faculty_form.mobile_number }}
+          </div>
+          <div class="form-group">
+            <label>Gender *</label>
+            {{ faculty_form.gender }}
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Department</label>
+            {{ faculty_form.department }}
+          </div>
+          <div class="form-group">
+            <label>Designation</label>
+            {{ faculty_form.designation }}
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Subject Specialization / Skills</label>
+            {{ faculty_form.skill_summary }}
+          </div>
+          <div class="form-group">
+            <label>Initial Login Password *</label>
+            {{ faculty_form.password }}
+          </div>
+        </div>
+
+        <!-- Feature Permissions Checkboxes -->
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 1rem 1.25rem; margin-bottom: 1.25rem;">
+          <label style="display: block; font-weight: 700; font-size: 0.85rem; color: #1e293b; margin-bottom: 0.5rem;">
+            <i class="fa-solid fa-sliders" style="color: #4f46e5;"></i> Granted Feature Access:
+          </label>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem;">
+            <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: #334155; cursor: pointer;">
+              <input type="checkbox" name="can_take_attendance" value="true" checked style="accent-color: #4f46e5; width: 16px; height: 16px;">
+              <span><strong>Attendance Tracking</strong></span>
+            </label>
+            <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: #334155; cursor: pointer;">
+              <input type="checkbox" name="can_monitor_exams" value="true" checked style="accent-color: #4f46e5; width: 16px; height: 16px;">
+              <span><strong>Live Exam Monitoring</strong></span>
+            </label>
+            <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: #334155; cursor: pointer;">
+              <input type="checkbox" name="can_view_performance" value="true" checked style="accent-color: #4f46e5; width: 16px; height: 16px;">
+              <span><strong>Performance Analytics</strong></span>
+            </label>
+            <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: #334155; cursor: pointer;">
+              <input type="checkbox" name="can_manage_practice_tests" value="true" style="accent-color: #4f46e5; width: 16px; height: 16px;">
+              <span><strong>Practice Tests</strong></span>
+            </label>
+            <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: #334155; cursor: pointer;">
+              <input type="checkbox" name="can_access_materials" value="true" checked style="accent-color: #4f46e5; width: 16px; height: 16px;">
+              <span><strong>Course Materials</strong></span>
+            </label>
+          </div>
+        </div>
+
+        <button type="submit" class="btn-submit">
+          <i class="fa-solid fa-plus"></i> Create Teacher Account
+        </button>
+      </form>
+    </div>
+
+    <div class="content-box">
+      <div class="box-title">
+        <span><i class="fa-solid fa-list"></i> Assigned Faculty & Teachers ({{ total_faculty }})</span>
+      </div>
+      <div style="overflow-x: auto;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Teacher Name</th>
+              <th>Department / Role</th>
+              <th>Contact</th>
+              <th>Enabled Features</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for fac in faculty_members %}
+            <tr id="faculty-row-{{ fac.user.id }}">
+              <td>
+                <div style="font-weight: 600; color: #0f172a;">{{ fac.user.first_name|default:fac.user.email }}</div>
+                <div style="font-size: 0.775rem; color: #64748b;">{{ fac.user.email }}</div>
+              </td>
+              <td>
+                <div>{{ fac.department|default:"General Faculty" }}</div>
+                <div style="font-size: 0.775rem; color: #64748b;">{{ fac.designation|default:"Faculty Member" }}</div>
+              </td>
+              <td>{{ fac.user.mobile_number|default:"-" }}</td>
+              <td>
+                <div style="display: flex; flex-wrap: wrap; gap: 0.35rem;" id="badges-fac-{{ fac.user.id }}">
+                  {% if fac.can_take_attendance %}
+                    <span style="display: inline-block; padding: 0.15rem 0.5rem; background: #ede9fe; color: #6d28d9; border-radius: 9999px; font-size: 0.725rem; font-weight: 600;">Attendance</span>
+                  {% endif %}
+                  {% if fac.can_monitor_exams %}
+                    <span style="display: inline-block; padding: 0.15rem 0.5rem; background: #e0e7ff; color: #4338ca; border-radius: 9999px; font-size: 0.725rem; font-weight: 600;">Exams</span>
+                  {% endif %}
+                  {% if fac.can_view_performance %}
+                    <span style="display: inline-block; padding: 0.15rem 0.5rem; background: #dbeafe; color: #1d4ed8; border-radius: 9999px; font-size: 0.725rem; font-weight: 600;">Performance</span>
+                  {% endif %}
+                  {% if fac.can_manage_practice_tests %}
+                    <span style="display: inline-block; padding: 0.15rem 0.5rem; background: #dcfce7; color: #15803d; border-radius: 9999px; font-size: 0.725rem; font-weight: 600;">Practice</span>
+                  {% endif %}
+                  {% if fac.can_access_materials %}
+                    <span style="display: inline-block; padding: 0.15rem 0.5rem; background: #fef3c7; color: #b45309; border-radius: 9999px; font-size: 0.725rem; font-weight: 600;">Materials</span>
+                  {% endif %}
+                </div>
+              </td>
+              <td>
+                <div style="display: flex; gap: 0.4rem;">
+                  <button type="button" class="btn-submit" style="padding: 0.3rem 0.65rem; font-size: 0.75rem; background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1;" 
+                          onclick="openPermissionsModal('{{ fac.user.id }}', '{{ fac.user.first_name|escapejs }}', {{ fac.can_take_attendance|yesno:'true,false' }}, {{ fac.can_monitor_exams|yesno:'true,false' }}, {{ fac.can_view_performance|yesno:'true,false' }}, {{ fac.can_manage_practice_tests|yesno:'true,false' }}, {{ fac.can_access_materials|yesno:'true,false' }}, '{{ fac.department|escapejs }}', '{{ fac.designation|escapejs }}')">
+                    <i class="fa-solid fa-gear"></i> Permissions
+                  </button>
+                  <button type="button" class="btn-delete-item" onclick="deleteFaculty('{{ fac.user.id }}', '{{ fac.user.first_name|default:fac.user.email|escapejs }}')">
+                    <i class="fa-solid fa-trash"></i>
+                  </button>
+                </div>
+              </td>
+            </tr>
+            {% empty %}
+            <tr>
+              <td colspan="5" style="text-align: center; padding: 2.5rem; color: #94a3b8;">
+                No teachers added yet for this institution.
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ================= TAB 3: TPO (PLACEMENT OFFICERS) ================= -->
+  <div id="tab-tpo" class="tab-content" style="display: none;">
+    
+    <div class="content-box">
+      <div class="box-title">
+        <span><i class="fa-solid fa-user-tie" style="color: #4f46e5;"></i> Add Training & Placement Officer (TPO)</span>
+      </div>
+      <form method="POST">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="add_tpo">
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Full Name *</label>
+            {{ tpo_form.first_name }}
+          </div>
+          <div class="form-group">
+            <label>Official Email *</label>
+            {{ tpo_form.email }}
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Mobile Number *</label>
+            {{ tpo_form.mobile_number }}
+          </div>
+          <div class="form-group">
+            <label>Gender *</label>
+            {{ tpo_form.gender }}
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Initial Login Password *</label>
+            {{ tpo_form.password }}
+          </div>
+        </div>
+        <button type="submit" class="btn-submit">
+          <i class="fa-solid fa-plus"></i> Create TPO Account
+        </button>
+      </form>
+    </div>
+
+    <div class="content-box">
+      <div class="box-title">
+        <span><i class="fa-solid fa-list"></i> Assigned Placement Officers ({{ total_tpos }})</span>
+      </div>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Officer Name</th>
+            <th>Email</th>
+            <th>Phone</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in tpos %}
+          <tr id="tpo-row-{{ t.user.id }}">
+            <td style="font-weight: 600;">{{ t.user.first_name }}</td>
+            <td>{{ t.user.email }}</td>
+            <td>{{ t.user.mobile_number }}</td>
+            <td>
+              <button type="button" class="btn-delete-item" onclick="deleteTpo('{{ t.user.id }}', '{{ t.user.first_name|escapejs }}')">
+                <i class="fa-solid fa-trash"></i> Remove
+              </button>
+            </td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="4" style="text-align: center; padding: 2rem; color: #94a3b8;">
+              No TPO officers created yet for this institution.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+  </div>
+
+  <!-- ================= TAB 4: SUBSCRIBED FEATURES ================= -->
+  <div id="tab-modules" class="tab-content" style="display: none;">
+    <div class="content-box">
+      <div class="box-title">
+        <span><i class="fa-solid fa-shield-halved"></i> Active Platform Modules for {{ college.name }}</span>
+      </div>
+      <p style="color: #64748b; font-size: 0.9rem; margin-bottom: 1.5rem;">
+        These modules are licensed by the platform administrator. Use the sidebar to directly open any active module.
+      </p>
+
+      <div class="modules-card-grid">
+        <!-- Exams -->
+        <div class="module-item">
+          <div class="module-icon" style="background: #e0e7ff; color: #4338ca;"><i class="fa-solid fa-file-signature"></i></div>
+          <div class="module-info">
+            <h4>Online Exams & Assessments</h4>
+            <p>Scheduled examinations, auto-grading, and tab-switch monitor.</p>
+            {% if features.enable_exams %}
+              <span class="badge-enabled"><i class="fa-solid fa-check"></i> Enabled</span>
+              <a href="{% url 'admin_assessment_page' %}" style="display: block; font-size: 0.775rem; color: #4f46e5; margin-top: 0.35rem; font-weight: 600;">Open Assessment &rarr;</a>
+            {% else %}
+              <span class="badge-disabled">Not Subscribed</span>
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- Practice Tests -->
+        <div class="module-item">
+          <div class="module-icon" style="background: #dcfce7; color: #15803d;"><i class="fa-solid fa-list-check"></i></div>
+          <div class="module-info">
+            <h4>Practice Tests</h4>
+            <p>Self-paced student practice drills, MCQs, and question bank.</p>
+            {% if features.enable_practice_tests %}
+              <span class="badge-enabled"><i class="fa-solid fa-check"></i> Enabled</span>
+              <a href="{% url 'admin_practice_test' %}" style="display: block; font-size: 0.775rem; color: #15803d; margin-top: 0.35rem; font-weight: 600;">Open Practice Tests &rarr;</a>
+            {% else %}
+              <span class="badge-disabled">Not Subscribed</span>
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- Pre-Assessment (Diagnostic) -->
+        <div class="module-item">
+          <div class="module-icon" style="background: #fef3c7; color: #b45309;"><i class="fa-solid fa-clipboard-check"></i></div>
+          <div class="module-info">
+            <h4>Pre-Assessment (Diagnostic)</h4>
+            <p>Diagnostic entry assessments, candidate access codes, and evaluation.</p>
+            {% if features.enable_pre_assessment %}
+              <span class="badge-enabled"><i class="fa-solid fa-check"></i> Enabled</span>
+              <a href="{% url 'pre_assessment_admin' %}" style="display: block; font-size: 0.775rem; color: #b45309; margin-top: 0.35rem; font-weight: 600;">Open Pre-Assessment &rarr;</a>
+            {% else %}
+              <span class="badge-disabled">Not Subscribed</span>
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- Online Code Compiler -->
+        <div class="module-item">
+          <div class="module-icon" style="background: #ecfdf5; color: #059669;"><i class="fa-solid fa-code"></i></div>
+          <div class="module-info">
+            <h4>Online Code Compiler</h4>
+            <p>Multi-language coding sandbox, execution engine, and test-case verification.</p>
+            {% if features.enable_compiler %}
+              <span class="badge-enabled"><i class="fa-solid fa-check"></i> Enabled</span>
+              <a href="{% url 'admin_assessment_page' %}" style="display: block; font-size: 0.775rem; color: #059669; margin-top: 0.35rem; font-weight: 600;">Active in Assessments &rarr;</a>
+            {% else %}
+              <span class="badge-disabled">Not Subscribed</span>
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- Course Materials -->
+        <div class="module-item">
+          <div class="module-icon" style="background: #fef9c3; color: #a16207;"><i class="fa-solid fa-book-open"></i></div>
+          <div class="module-info">
+            <h4>Materials & Domain Modules</h4>
+            <p>Curriculum modules, domains, lesson notes, and PDF study guides.</p>
+            {% if features.enable_materials %}
+              <span class="badge-enabled"><i class="fa-solid fa-check"></i> Enabled</span>
+              <a href="{% url 'admin_material_page' %}" style="display: block; font-size: 0.775rem; color: #a16207; margin-top: 0.35rem; font-weight: 600;">Open Materials &rarr;</a>
+            {% else %}
+              <span class="badge-disabled">Not Subscribed</span>
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- Company Placement Prep -->
+        <div class="module-item">
+          <div class="module-icon" style="background: #f0fdf4; color: #166534;"><i class="fa-solid fa-building-user"></i></div>
+          <div class="module-info">
+            <h4>Company Placement Prep</h4>
+            <p>Company-specific question bank, mock technical tests, and AI interviews.</p>
+            {% if features.enable_company_prep %}
+              <span class="badge-enabled"><i class="fa-solid fa-check"></i> Enabled</span>
+              <a href="{% url 'company_prep:admin_placement' %}" style="display: block; font-size: 0.775rem; color: #166534; margin-top: 0.35rem; font-weight: 600;">Open Placement Prep &rarr;</a>
+            {% else %}
+              <span class="badge-disabled">Not Subscribed</span>
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- Resumes -->
+        <div class="module-item">
+          <div class="module-icon" style="background: #ccfbf1; color: #0f766e;"><i class="fa-solid fa-file-lines"></i></div>
+          <div class="module-info">
+            <h4>Resume Builder & Analyzer</h4>
+            <p>Student resume generation, scoring, and placement exports.</p>
+            {% if features.enable_resumes %}
+              <span class="badge-enabled"><i class="fa-solid fa-check"></i> Enabled</span>
+              <a href="{% url 'admin_student_resumes' %}" style="display: block; font-size: 0.775rem; color: #0f766e; margin-top: 0.35rem; font-weight: 600;">Open Resumes &rarr;</a>
+            {% else %}
+              <span class="badge-disabled">Not Subscribed</span>
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- TPO Placement Portal -->
+        <div class="module-item">
+          <div class="module-icon" style="background: #eff6ff; color: #1d4ed8;"><i class="fa-solid fa-user-tie"></i></div>
+          <div class="module-info">
+            <h4>TPO Placement Portal</h4>
+            <p>Placement officer management, campus drives, and student readiness tracking.</p>
+            {% if features.enable_tpo %}
+              <span class="badge-enabled"><i class="fa-solid fa-check"></i> Enabled</span>
+              <a href="javascript:void(0)" onclick="document.querySelectorAll('.tab-item')[2].click();" style="display: block; font-size: 0.775rem; color: #1d4ed8; margin-top: 0.35rem; font-weight: 600;">Manage TPO Officers &rarr;</a>
+            {% else %}
+              <span class="badge-disabled">Not Subscribed</span>
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- Session Schedule -->
+        <div class="module-item">
+          <div class="module-icon" style="background: #e0f2fe; color: #0284c7;"><i class="fa-solid fa-calendar-days"></i></div>
+          <div class="module-info">
+            <h4>Trainer Sessions & Scheduling</h4>
+            <p>Assign faculty to batches, set timetables, and monitor daily reports.</p>
+            {% if features.enable_trainer_sessions %}
+              <span class="badge-enabled"><i class="fa-solid fa-check"></i> Enabled</span>
+              <a href="{% url 'admin_schedule_page' %}" style="display: block; font-size: 0.775rem; color: #0284c7; margin-top: 0.35rem; font-weight: 600;">Open Schedules &rarr;</a>
+            {% else %}
+              <span class="badge-disabled">Not Subscribed</span>
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- Attendance -->
+        <div class="module-item">
+          <div class="module-icon" style="background: #f3e8ff; color: #7e22ce;"><i class="fa-solid fa-clipboard-user"></i></div>
+          <div class="module-info">
+            <h4>Attendance Tracking</h4>
+            <p>Student session attendance logs, absentees, and export reports.</p>
+            {% if features.enable_attendance %}
+              <span class="badge-enabled"><i class="fa-solid fa-check"></i> Enabled</span>
+              <a href="{% url 'admin_attendance_page' %}" style="display: block; font-size: 0.775rem; color: #7e22ce; margin-top: 0.35rem; font-weight: 600;">Open Attendance &rarr;</a>
+            {% else %}
+              <span class="badge-disabled">Not Subscribed</span>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Faculty Permissions Modal -->
+  <div id="permissionsModal" style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.6); z-index: 1050; align-items: center; justify-content: center; padding: 1rem;">
+    <div style="background: #ffffff; width: 100%; max-width: 520px; border-radius: 14px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04); overflow: hidden;">
+      <div style="padding: 1.25rem 1.5rem; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
+        <h3 style="margin: 0; font-size: 1.1rem; color: #0f172a; font-weight: 700;">
+          <i class="fa-solid fa-sliders" style="color: #4f46e5; margin-right: 0.5rem;"></i> Manage Teacher Permissions
+        </h3>
+        <button type="button" onclick="closePermissionsModal()" style="background: none; border: none; font-size: 1.25rem; color: #94a3b8; cursor: pointer;">&times;</button>
+      </div>
+
+      <div style="padding: 1.5rem;">
+        <p style="margin: 0 0 1rem 0; font-size: 0.875rem; color: #64748b;">
+          Configure accessible LMS features for <strong id="modalFacultyName" style="color: #0f172a;"></strong>:
+        </p>
+        <input type="hidden" id="modalFacultyId" value="">
+
+        <div class="form-grid" style="margin-bottom: 1rem;">
+          <div class="form-group">
+            <label style="font-size: 0.8rem; font-weight: 600; color: #475569;">Department</label>
+            <input type="text" id="modalFacultyDept" class="form-control" placeholder="e.g. Computer Science">
+          </div>
+          <div class="form-group">
+            <label style="font-size: 0.8rem; font-weight: 600; color: #475569;">Designation</label>
+            <input type="text" id="modalFacultyDesig" class="form-control" placeholder="e.g. Assistant Professor">
+          </div>
+        </div>
+
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 1rem; display: flex; flex-direction: column; gap: 0.75rem;">
+          <label style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; padding: 0.35rem 0.5rem; border-radius: 6px;">
+            <div>
+              <div style="font-weight: 600; font-size: 0.875rem; color: #1e293b;"><i class="fa-solid fa-clipboard-user" style="color: #7e22ce; width: 20px;"></i> Attendance Tracking</div>
+              <div style="font-size: 0.75rem; color: #64748b; margin-left: 20px;">Mark and view student class attendance</div>
+            </div>
+            <input type="checkbox" id="modalPermAttendance" style="accent-color: #4f46e5; width: 18px; height: 18px;">
+          </label>
+
+          <label style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; padding: 0.35rem 0.5rem; border-radius: 6px;">
+            <div>
+              <div style="font-weight: 600; font-size: 0.875rem; color: #1e293b;"><i class="fa-solid fa-desktop" style="color: #4338ca; width: 20px;"></i> Live Exam Monitoring</div>
+              <div style="font-size: 0.75rem; color: #64748b; margin-left: 20px;">Monitor student live exam sessions and proctor alerts</div>
+            </div>
+            <input type="checkbox" id="modalPermExams" style="accent-color: #4f46e5; width: 18px; height: 18px;">
+          </label>
+
+          <label style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; padding: 0.35rem 0.5rem; border-radius: 6px;">
+            <div>
+              <div style="font-weight: 600; font-size: 0.875rem; color: #1e293b;"><i class="fa-solid fa-chart-line" style="color: #1d4ed8; width: 20px;"></i> Student Performance Analytics</div>
+              <div style="font-size: 0.75rem; color: #64748b; margin-left: 20px;">View exam reports, batch averages and score ranks</div>
+            </div>
+            <input type="checkbox" id="modalPermPerformance" style="accent-color: #4f46e5; width: 18px; height: 18px;">
+          </label>
+
+          <label style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; padding: 0.35rem 0.5rem; border-radius: 6px;">
+            <div>
+              <div style="font-weight: 600; font-size: 0.875rem; color: #1e293b;"><i class="fa-solid fa-list-check" style="color: #15803d; width: 20px;"></i> Practice Tests</div>
+              <div style="font-size: 0.75rem; color: #64748b; margin-left: 20px;">Access practice assessments and drill test lists</div>
+            </div>
+            <input type="checkbox" id="modalPermPractice" style="accent-color: #4f46e5; width: 18px; height: 18px;">
+          </label>
+
+          <label style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; padding: 0.35rem 0.5rem; border-radius: 6px;">
+            <div>
+              <div style="font-weight: 600; font-size: 0.875rem; color: #1e293b;"><i class="fa-solid fa-book-open" style="color: #b45309; width: 20px;"></i> Course Materials</div>
+              <div style="font-size: 0.75rem; color: #64748b; margin-left: 20px;">View learning modules and curriculum study material</div>
+            </div>
+            <input type="checkbox" id="modalPermMaterials" style="accent-color: #4f46e5; width: 18px; height: 18px;">
+          </label>
+        </div>
+      </div>
+
+      <div style="padding: 1rem 1.5rem; background: #f8fafc; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; gap: 0.75rem;">
+        <button type="button" onclick="closePermissionsModal()" style="padding: 0.55rem 1rem; border-radius: 8px; border: 1px solid #cbd5e1; background: #ffffff; color: #475569; font-weight: 600; cursor: pointer;">
+          Cancel
+        </button>
+        <button type="button" id="savePermBtn" onclick="savePermissionsModal()" class="btn-submit">
+          <i class="fa-solid fa-floppy-disk"></i> Save Permissions
+        </button>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  function getCsrfToken() {
+    return '{{ csrf_token }}';
+  }
+
+  function switchTab(tabId, btn) {
+    document.querySelectorAll('.tab-content').forEach(el => el.style.display = 'none');
+    document.querySelectorAll('.tab-item').forEach(el => el.classList.remove('active'));
+    document.getElementById(tabId).style.display = 'block';
+    btn.classList.add('active');
+  }
+
+  function deleteStudent(studentId, name) {
+    if (!confirm('Are you sure you want to remove student "' + name + '"?')) return;
+    fetch('/college/admin/api/student/' + studentId + '/delete/', {
+      method: 'POST',
+      headers: { 'X-CSRFToken': getCsrfToken() }
+    })
+    .then(res => res.json())
+    .then(data => {
+      if (data.status === 'success') {
+        const row = document.getElementById('student-row-' + studentId);
+        if (row) row.remove();
+      } else {
+        alert('Error: ' + data.message);
+      }
+    });
+  }
+
+  function deleteFaculty(userId, name) {
+    if (!confirm('Are you sure you want to remove teacher "' + name + '"?')) return;
+    fetch('/college/admin/api/faculty/' + userId + '/delete/', {
+      method: 'POST',
+      headers: { 'X-CSRFToken': getCsrfToken() }
+    })
+    .then(res => res.json())
+    .then(data => {
+      if (data.status === 'success') {
+        const row = document.getElementById('faculty-row-' + userId);
+        if (row) row.remove();
+      } else {
+        alert('Error: ' + data.message);
+      }
+    });
+  }
+
+  function deleteTrainer(userId, name) {
+    return deleteFaculty(userId, name);
+  }
+
+  function deleteTpo(userId, name) {
+    if (!confirm('Are you sure you want to remove TPO officer "' + name + '"?')) return;
+    fetch('/college/admin/api/tpo/' + userId + '/delete/', {
+      method: 'POST',
+      headers: { 'X-CSRFToken': getCsrfToken() }
+    })
+    .then(res => res.json())
+    .then(data => {
+      if (data.status === 'success') {
+        const row = document.getElementById('tpo-row-' + userId);
+        if (row) row.remove();
+      } else {
+        alert('Error: ' + data.message);
+      }
+    });
+  }
+
+  // --- Faculty Permissions Modal Logic ---
+  function openPermissionsModal(userId, name, canAtt, canEx, canPerf, canPrac, canMat, dept, desig) {
+    document.getElementById('modalFacultyId').value = userId;
+    document.getElementById('modalFacultyName').textContent = name;
+    document.getElementById('modalFacultyDept').value = dept || '';
+    document.getElementById('modalFacultyDesig').value = desig || '';
+    document.getElementById('modalPermAttendance').checked = !!canAtt;
+    document.getElementById('modalPermExams').checked = !!canEx;
+    document.getElementById('modalPermPerformance').checked = !!canPerf;
+    document.getElementById('modalPermPractice').checked = !!canPrac;
+    document.getElementById('modalPermMaterials').checked = !!canMat;
+    
+    const modal = document.getElementById('permissionsModal');
+    modal.style.display = 'flex';
+  }
+
+  function closePermissionsModal() {
+    const modal = document.getElementById('permissionsModal');
+    modal.style.display = 'none';
+  }
+
+  function savePermissionsModal() {
+    const userId = document.getElementById('modalFacultyId').value;
+    const saveBtn = document.getElementById('savePermBtn');
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
+
+    const payload = {
+      department: document.getElementById('modalFacultyDept').value,
+      designation: document.getElementById('modalFacultyDesig').value,
+      can_take_attendance: document.getElementById('modalPermAttendance').checked,
+      can_monitor_exams: document.getElementById('modalPermExams').checked,
+      can_view_performance: document.getElementById('modalPermPerformance').checked,
+      can_manage_practice_tests: document.getElementById('modalPermPractice').checked,
+      can_access_materials: document.getElementById('modalPermMaterials').checked,
+    };
+
+    fetch('/college/admin/api/faculty/' + userId + '/permissions/', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCsrfToken()
+      },
+      body: JSON.stringify(payload)
+    })
+    .then(res => res.json())
+    .then(data => {
+      saveBtn.disabled = false;
+      saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Permissions';
+      if (data.status === 'success') {
+        closePermissionsModal();
+        // Refresh page to show updated badges & details cleanly
+        window.location.reload();
+      } else {
+        alert('Error: ' + data.message);
+      }
+    })
+    .catch(err => {
+      saveBtn.disabled = false;
+      saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Permissions';
+      alert('Failed to update permissions: ' + err);
+    });
+  }
+</script>
+{% endblock %}

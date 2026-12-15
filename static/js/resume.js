@@ -66,7 +66,7 @@
     // =========== Dynamic Entry Functions =========== //
     function addEntry(containerId, html) {
         const container = document.getElementById(containerId);
-        if (!container) return;
+        if (!container) return null;
         const div = document.createElement('div');
         div.className = 'entry-item';
         div.innerHTML = html;
@@ -79,312 +79,485 @@
                 div.remove();
             });
         }
+        return div;
     }
 
     // ========== Add/Remove Dynamic Sections ========== //
-    function addPersonalSkill() {
-        addEntry('personal-skills-container',
+    function addPersonalSkill(initialValue) {
+        const div = addEntry('personal-skills-container',
             `<input type="text" class="personal-skill" maxlength="50" placeholder="Personal Attribute" />
             <button type="button" class="remove-btn">Remove</button>`);
+        if (div && typeof initialValue === 'string') {
+            div.querySelector('.personal-skill').value = initialValue;
+        }
     }
-    function addTechnicalSkill() {
-        addEntry('technical-skills-container',
+    function addTechnicalSkill(initialValue) {
+        const div = addEntry('technical-skills-container',
             `<input type="text" class="technical-skill" maxlength="50" placeholder="Technical Skill" />
             <button type="button" class="remove-btn">Remove</button>`);
+        if (div && typeof initialValue === 'string') {
+            div.querySelector('.technical-skill').value = initialValue;
+        }
     }
-    function addExperience() {
-        addEntry('experience-container',
+    function addExperience(item) {
+        const div = addEntry('experience-container',
             `<input type="text" class="job-title" maxlength="60" placeholder="Job Title" />
             <input type="text" class="job-date" maxlength="30" placeholder="Date Range" />
             <input type="text" class="company" maxlength="60" placeholder="Company" />
             <textarea class="description" rows="3" maxlength="200" placeholder="Description (one per line)"></textarea>
             <button type="button" class="remove-btn">Remove</button>`);
+        if (div && item && typeof item === 'object' && !(item instanceof Event)) {
+            div.querySelector('.job-title').value = item.title || '';
+            div.querySelector('.job-date').value = item.date || '';
+            div.querySelector('.company').value = item.company || '';
+            div.querySelector('.description').value = Array.isArray(item.description)
+                ? item.description.join('\n')
+                : (item.description || '');
+        }
     }
-    function addEducation() {
-        addEntry('education-container',
+    function addEducation(item) {
+        const div = addEntry('education-container',
             `<input type="text" class="degree" maxlength="60" placeholder="Degree" />
             <input type="text" class="field" maxlength="60" placeholder="Field of Study" />
             <input type="text" class="university" maxlength="60" placeholder="University" />
             <input type="text" class="year" maxlength="10" placeholder="Year" />
             <input type="text" class="gpa" maxlength="15" placeholder="GPA/Percentage" />
             <button type="button" class="remove-btn">Remove</button>`);
+        if (div && item && typeof item === 'object' && !(item instanceof Event)) {
+            div.querySelector('.degree').value = item.degree || '';
+            div.querySelector('.field').value = item.field || '';
+            div.querySelector('.university').value = item.university || '';
+            div.querySelector('.year').value = item.year || '';
+            div.querySelector('.gpa').value = item.gpa || '';
+        }
     }
-    function addInternship() {
-        addEntry('internship-container',
+    function addInternship(item) {
+        const div = addEntry('internship-container',
             `<input type="text" class="internship-name" maxlength="60" placeholder="Organization" />
             <input type="text" class="internship-date" maxlength="30" placeholder="Date Range" />
             <input type="text" class="internship-role" maxlength="40" placeholder="Role" />
             <textarea class="internship-description" rows="3" maxlength="200" placeholder="Description (one per line)"></textarea>
             <button type="button" class="remove-btn">Remove</button>`);
+        if (div && item && typeof item === 'object' && !(item instanceof Event)) {
+            div.querySelector('.internship-name').value = item.org || '';
+            div.querySelector('.internship-date').value = item.date || '';
+            div.querySelector('.internship-role').value = item.role || '';
+            div.querySelector('.internship-description').value = Array.isArray(item.desc)
+                ? item.desc.join('\n')
+                : (item.desc || '');
+        }
     }
-    function addProject() {
-        addEntry('project-container',
+    function addProject(item) {
+        const div = addEntry('project-container',
             `<input type="text" class="project-name" maxlength="60" placeholder="Project Name" />
             <input type="text" class="project-tech" maxlength="80" placeholder="Technologies Used" />
             <textarea class="project-description" rows="2" maxlength="200" placeholder="Brief Project Description"></textarea>
             <textarea class="project-roles" rows="3" maxlength="200" placeholder="Roles & Responsibilities (one per line)"></textarea>
             <input type="text" class="project-team" maxlength="20" placeholder="Team Size" />
             <button type="button" class="remove-btn">Remove</button>`);
+        if (div && item && typeof item === 'object' && !(item instanceof Event)) {
+            div.querySelector('.project-name').value = item.name || '';
+            div.querySelector('.project-tech').value = item.tech || '';
+            div.querySelector('.project-description').value = item.desc || '';
+            div.querySelector('.project-roles').value = Array.isArray(item.roles)
+                ? item.roles.join('\n')
+                : (item.roles || '');
+            div.querySelector('.project-team').value = item.team || '';
+        }
     }
 
-    // ============= Resume Generation Logic ============= //
-    function generateResume() {
-        // Fetch all input values (escape if needed)
-        const getVal = id => (document.getElementById(id)?.value || '').trim();
-        const esc = txt => document.createTextNode(txt).textContent;
+    // ============= Resume Generation Logic (ATS-Friendly) ============= //
+    function escapeHtml(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
 
-        // Validate mandatory fields
-        if (!getVal('full-name') || !getVal('email') || !getVal('declaration')) {
-            alert("Please fill all required fields.");
+    let savedResumesState = [];
+    let selectedResumeId = '';
+    let showStepFn = function () {};
+
+    function getSelectedResumeId() {
+        if (selectedResumeId) return selectedResumeId;
+        const form = document.getElementById('resume-form');
+        return (form?.dataset?.selectedResumeId || '').trim();
+    }
+
+    function setSelectedResumeId(id) {
+        selectedResumeId = (id || '').trim();
+        const form = document.getElementById('resume-form');
+        if (form) form.dataset.selectedResumeId = selectedResumeId;
+    }
+
+    function gatherResumePayload() {
+        const getVal = id => (document.getElementById(id)?.value || '').trim();
+        const isChecked = id => Boolean(document.getElementById(id)?.checked);
+        const gatherInputs = (containerId, inputClass) =>
+            Array.from(document.querySelectorAll(`#${containerId} .${inputClass}`))
+                .map(input => (input.value || '').trim())
+                .filter(Boolean);
+
+        return {
+            resume_id: getSelectedResumeId(),
+            resume_title: getVal('resume-title'),
+            full_name: getVal('full-name'),
+            email: getVal('email'),
+            phone: getVal('phone'),
+            dob: getVal('dob'),
+            gender: getVal('gender'),
+            father_name: getVal('father-name'),
+            linkedin: getVal('linkedin'),
+            github: getVal('github'),
+            languages: getVal('languages'),
+            address: getVal('address'),
+            objective: getVal('objective'),
+            certifications: getVal('certifications'),
+            declaration: getVal('declaration'),
+            include_personal_details: isChecked('include-personal-details'),
+            include_declaration: isChecked('include-declaration'),
+            personal_skills: gatherInputs('personal-skills-container', 'personal-skill'),
+            technical_skills: gatherInputs('technical-skills-container', 'technical-skill'),
+            experience: Array.from(document.querySelectorAll('#experience-container .entry-item')).map(div => ({
+                title: (div.querySelector('.job-title')?.value || '').trim(),
+                date: (div.querySelector('.job-date')?.value || '').trim(),
+                company: (div.querySelector('.company')?.value || '').trim(),
+                description: (div.querySelector('.description')?.value || '').split('\n').map(s => s.trim()).filter(Boolean)
+            })).filter(e => e.title || e.company || e.description.length),
+            education: Array.from(document.querySelectorAll('#education-container .entry-item')).map(div => ({
+                degree: (div.querySelector('.degree')?.value || '').trim(),
+                field: (div.querySelector('.field')?.value || '').trim(),
+                university: (div.querySelector('.university')?.value || '').trim(),
+                year: (div.querySelector('.year')?.value || '').trim(),
+                gpa: (div.querySelector('.gpa')?.value || '').trim()
+            })).filter(e => e.degree || e.university || e.field),
+            internships: Array.from(document.querySelectorAll('#internship-container .entry-item')).map(div => ({
+                org: (div.querySelector('.internship-name')?.value || '').trim(),
+                date: (div.querySelector('.internship-date')?.value || '').trim(),
+                role: (div.querySelector('.internship-role')?.value || '').trim(),
+                desc: (div.querySelector('.internship-description')?.value || '').split('\n').map(s => s.trim()).filter(Boolean)
+            })).filter(e => e.org || e.role || e.desc.length),
+            projects: Array.from(document.querySelectorAll('#project-container .entry-item')).map(div => ({
+                name: (div.querySelector('.project-name')?.value || '').trim(),
+                tech: (div.querySelector('.project-tech')?.value || '').trim(),
+                desc: (div.querySelector('.project-description')?.value || '').trim(),
+                roles: (div.querySelector('.project-roles')?.value || '').split('\n').map(s => s.trim()).filter(Boolean),
+                team: (div.querySelector('.project-team')?.value || '').trim()
+            })).filter(e => e.name || e.desc || e.tech || e.roles.length)
+        };
+    }
+
+    function validateResumeData(data) {
+        if (!data.full_name || !data.email) {
+            alert("Please fill in your Full Name and Email Address.");
             return false;
         }
-        if (!isValidEmail(getVal('email'))) {
+        if (!isValidEmail(data.email)) {
             alert("Invalid email address.");
             return false;
         }
-        if (getVal('phone') && !isValidPhoneNumber(getVal('phone'))) {
+        if (data.phone && !isValidPhoneNumber(data.phone)) {
             alert("Invalid phone number.");
             return false;
         }
-        if (getVal('linkedin') && !isValidLinkedInUrl(getVal('linkedin'))) {
+        if (data.linkedin && !isValidLinkedInUrl(data.linkedin)) {
             alert("Invalid LinkedIn URL.");
             return false;
         }
-        if (getVal('github') && !isValidGitHubUrl(getVal('github'))) {
+        if (data.github && !isValidGitHubUrl(data.github)) {
             alert("Invalid GitHub URL.");
             return false;
         }
-       if (getVal('dob') && !isValidDOB18Plus(getVal('dob'))) {
-    alert("You must be at least 18 years old.");
-    return false;
-}
+        if (data.dob && !isValidDOB18Plus(data.dob)) {
+            alert("You must be at least 18 years old.");
+            return false;
+        }
+        return true;
+    }
 
+    function appendAtsSection(parent, title) {
+        const sec = document.createElement('div');
+        sec.className = "section";
+        sec.innerHTML = `<div class="section-title">${escapeHtml(title)}</div>`;
+        parent.appendChild(sec);
+        return sec;
+    }
 
-        // Gather dynamic sections
-        function gatherInputs(containerId, inputClass) {
-            return Array.from(document.querySelectorAll(`#${containerId} .${inputClass}`))
-                .map(input => esc(input.value || '')).filter(Boolean);
-        }
-        function gatherExperience() {
-            return Array.from(document.querySelectorAll('#experience-container .entry-item')).map(div => {
-                return {
-                    title: esc(div.querySelector('.job-title')?.value || ''),
-                    date: esc(div.querySelector('.job-date')?.value || ''),
-                    company: esc(div.querySelector('.company')?.value || ''),
-                    description: (div.querySelector('.description')?.value || '').split('\n').map(esc).filter(Boolean)
-                };
-            }).filter(e => e.title || e.company || e.description.length);
-        }
-        function gatherEducation() {
-            return Array.from(document.querySelectorAll('#education-container .entry-item')).map(div => ({
-                degree: esc(div.querySelector('.degree')?.value || ''),
-                field: esc(div.querySelector('.field')?.value || ''),
-                university: esc(div.querySelector('.university')?.value || ''),
-                year: esc(div.querySelector('.year')?.value || ''),
-                gpa: esc(div.querySelector('.gpa')?.value || '')
-            })).filter(e => e.degree || e.university);
-        }
-        function gatherInternships() {
-            return Array.from(document.querySelectorAll('#internship-container .entry-item')).map(div => ({
-                org: esc(div.querySelector('.internship-name')?.value || ''),
-                date: esc(div.querySelector('.internship-date')?.value || ''),
-                role: esc(div.querySelector('.internship-role')?.value || ''),
-                desc: (div.querySelector('.internship-description')?.value || '').split('\n').map(esc).filter(Boolean)
-            })).filter(e => e.org || e.role);
-        }
-        function gatherProjects() {
-            return Array.from(document.querySelectorAll('#project-container .entry-item')).map(div => ({
-                name: esc(div.querySelector('.project-name')?.value || ''),
-                tech: esc(div.querySelector('.project-tech')?.value || ''),
-                desc: esc(div.querySelector('.project-description')?.value || ''),
-                roles: (div.querySelector('.project-roles')?.value || '').split('\n').map(esc).filter(Boolean),
-                team: esc(div.querySelector('.project-team')?.value || '')
-            })).filter(e => e.name);
+    const DEFAULT_DECLARATION =
+        "I hereby declare that the information furnished above is true, complete, and correct to the best of my knowledge and belief.";
+
+    function populateResumeForm(data) {
+        if (!data || typeof data !== 'object' || Object.keys(data).length === 0) return false;
+
+        const setVal = (id, val) => {
+            const el = document.getElementById(id);
+            if (el) el.value = val || '';
+        };
+        setVal('resume-title', data.resume_title);
+        setVal('full-name', data.full_name);
+        setVal('email', data.email);
+        setVal('phone', data.phone);
+        setVal('gender', data.gender);
+        setVal('father-name', data.father_name);
+        setVal('linkedin', data.linkedin);
+        setVal('github', data.github);
+        setVal('languages', data.languages);
+        setVal('address', data.address);
+        setVal('objective', data.objective);
+        setVal('certifications', data.certifications);
+        setVal('declaration', data.declaration || DEFAULT_DECLARATION);
+
+        const dobEl = document.getElementById('dob');
+        if (dobEl) {
+            if (dobEl._flatpickr) {
+                if (data.dob) {
+                    dobEl._flatpickr.setDate(data.dob, false, "d-m-Y");
+                } else {
+                    dobEl._flatpickr.clear();
+                }
+            } else {
+                dobEl.value = data.dob || '';
+            }
         }
 
-        // Assemble resume preview DOM
+        const persCheck = document.getElementById('include-personal-details');
+        if (persCheck) persCheck.checked = Boolean(data.include_personal_details);
+        const declCheck = document.getElementById('include-declaration');
+        if (declCheck) declCheck.checked = Boolean(data.include_declaration);
+
+        [
+            'personal-skills-container',
+            'technical-skills-container',
+            'experience-container',
+            'education-container',
+            'internship-container',
+            'project-container'
+        ].forEach(id => {
+            const c = document.getElementById(id);
+            if (c) clearContainer(c);
+        });
+
+        (Array.isArray(data.personal_skills) ? data.personal_skills : []).forEach(addPersonalSkill);
+        (Array.isArray(data.technical_skills) ? data.technical_skills : []).forEach(addTechnicalSkill);
+        (Array.isArray(data.experience) ? data.experience : []).forEach(addExperience);
+        (Array.isArray(data.internships) ? data.internships : []).forEach(addInternship);
+        (Array.isArray(data.projects) ? data.projects : []).forEach(addProject);
+
+        const eduList = Array.isArray(data.education) ? data.education : [];
+        if (eduList.length) {
+            eduList.forEach(addEducation);
+        } else {
+            addEducation();
+        }
+        return true;
+    }
+
+    function saveDraftSilently(data) {
+        const form = document.getElementById('resume-form');
+        const draftUrl = form?.dataset?.saveDraftUrl;
+        if (!draftUrl) return;
+        fetch(draftUrl, {
+            method: 'POST',
+            credentials: 'include',
+            keepalive: true,
+            headers: {
+                'Content-Type': 'application/json',
+                ...(getCSRFToken() ? { 'X-CSRFToken': getCSRFToken() } : {})
+            },
+            body: JSON.stringify(data)
+        }).catch(() => {});
+    }
+
+    function generateResume() {
+        const data = gatherResumePayload();
+        if (!validateResumeData(data)) return false;
+        saveDraftSilently(data);
+
         const out = document.getElementById('resume-output');
         clearContainer(out);
 
-        // -- Name and Contact --
+        // -- Name and Contact Header (Single-column ATS format) --
         const nameSec = document.createElement('div');
-        nameSec.className = "name-section";
+        nameSec.className = "name-section ats-header";
+        const contactParts = [];
+        if (data.email) contactParts.push(`<span>${escapeHtml(data.email)}</span>`);
+        if (data.phone) contactParts.push(`<span>${escapeHtml(data.phone)}</span>`);
+        if (data.address) contactParts.push(`<span>${escapeHtml(data.address)}</span>`);
+        if (data.linkedin) contactParts.push(`<a href="${encodeURI(data.linkedin)}" target="_blank" rel="noopener">${escapeHtml(data.linkedin)}</a>`);
+        if (data.github) contactParts.push(`<a href="${encodeURI(data.github)}" target="_blank" rel="noopener">${escapeHtml(data.github)}</a>`);
+
         nameSec.innerHTML = `
-            <div class="name">${esc(getVal('full-name'))}</div>
-            <div class="contact-info">
-                <span>${esc(getVal('email'))}</span>
-                ${getVal('phone') ? ' | <span>' + esc(getVal('phone')) + '</span>' : ''}
-                ${getVal('linkedin') ? ' | <a href="' + encodeURI(getVal('linkedin')) + '" target="_blank" rel="noopener">LinkedIn</a>' : ''}
-                ${getVal('github') ? ' | <a href="' + encodeURI(getVal('github')) + '" target="_blank" rel="noopener">GitHub</a>' : ''}
-            </div>
+            <div class="name">${escapeHtml(data.full_name)}</div>
+            <div class="contact-info">${contactParts.join(' | ')}</div>
         `;
         out.appendChild(nameSec);
 
-        // -- Objective --
-        if (getVal('objective')) {
-            const objSec = document.createElement('div');
-            objSec.className = "section";
-            objSec.innerHTML = `<div class="section-title">Career Objective</div>
-                <div>${esc(getVal('objective'))}</div>`;
-            out.appendChild(objSec);
+        // -- Professional Summary --
+        if (data.objective) {
+            const sec = appendAtsSection(out, 'Professional Summary');
+            const p = document.createElement('p');
+            p.className = 'ats-body';
+            p.textContent = data.objective;
+            sec.appendChild(p);
         }
 
-        // -- Personal Attributes --
-        const persAttrs = gatherInputs('personal-skills-container', 'personal-skill');
-        if (persAttrs.length) {
-            const sec = document.createElement('div');
-            sec.className = "section";
-            sec.innerHTML = `<div class="section-title">Personal Attributes</div>`;
-            const ul = document.createElement('ul');
-            persAttrs.forEach(txt => {
-                const li = document.createElement('li'); li.textContent = txt; ul.appendChild(li);
-            });
-            sec.appendChild(ul); out.appendChild(sec);
+        // -- Skills (Grouped single-column ATS lines) --
+        if (data.technical_skills.length || data.personal_skills.length || data.languages) {
+            const sec = appendAtsSection(out, 'Skills');
+            if (data.technical_skills.length) {
+                const row = document.createElement('div');
+                row.className = 'ats-body';
+                row.innerHTML = `<strong>Technical Skills:</strong> ${escapeHtml(data.technical_skills.join(', '))}`;
+                sec.appendChild(row);
+            }
+            if (data.personal_skills.length) {
+                const row = document.createElement('div');
+                row.className = 'ats-body';
+                row.innerHTML = `<strong>Core Competencies:</strong> ${escapeHtml(data.personal_skills.join(', '))}`;
+                sec.appendChild(row);
+            }
+            if (data.languages) {
+                const row = document.createElement('div');
+                row.className = 'ats-body';
+                row.innerHTML = `<strong>Languages:</strong> ${escapeHtml(data.languages)}`;
+                sec.appendChild(row);
+            }
         }
 
-        // -- Technical Skills --
-        const techSkills = gatherInputs('technical-skills-container', 'technical-skill');
-        if (techSkills.length) {
-            const sec = document.createElement('div');
-            sec.className = "section";
-            sec.innerHTML = `<div class="section-title">Technical Skills</div>`;
-            const ul = document.createElement('ul');
-            techSkills.forEach(txt => {
-                const li = document.createElement('li'); li.textContent = txt; ul.appendChild(li);
-            });
-            sec.appendChild(ul); out.appendChild(sec);
-        }
-
-        // -- Experience --
-        const expArr = gatherExperience();
-        if (expArr.length) {
-            const sec = document.createElement('div');
-            sec.className = "section";
-            sec.innerHTML = `<div class="section-title">Work Experience</div>`;
-            expArr.forEach(e => {
+        // -- Work Experience --
+        if (data.experience.length) {
+            const sec = appendAtsSection(out, 'Work Experience');
+            data.experience.forEach(e => {
                 const jobDiv = document.createElement('div');
-                jobDiv.className = "job-item";
+                jobDiv.className = "job-item ats-item";
+                const heading = [e.title, e.company].filter(Boolean).join(' — ');
                 jobDiv.innerHTML = `<div class="job-header">
-                        <span class="job-title">${e.title}</span>
-                        <span class="job-date">${e.date}</span>
-                    </div>
-                    <div class="company">${e.company}</div>`;
+                        <span class="job-title">${escapeHtml(heading)}</span>
+                        <span class="job-date">${escapeHtml(e.date)}</span>
+                    </div>`;
                 if (e.description.length) {
                     const ul = document.createElement('ul');
                     e.description.forEach(line => {
-                        const li = document.createElement('li'); li.textContent = line; ul.appendChild(li);
+                        const li = document.createElement('li');
+                        li.textContent = line;
+                        ul.appendChild(li);
                     });
                     jobDiv.appendChild(ul);
                 }
                 sec.appendChild(jobDiv);
             });
-            out.appendChild(sec);
-        }
-
-        // -- Education --
-        const eduArr = gatherEducation();
-        if (eduArr.length) {
-            const sec = document.createElement('div');
-            sec.className = "section";
-            sec.innerHTML = `<div class="section-title">Education</div>`;
-            eduArr.forEach(e => {
-                const edDiv = document.createElement('div');
-                edDiv.innerHTML = `<b>${e.degree}</b> - ${e.field}<br>
-                                   ${e.university} (${e.year}) ${e.gpa ? ' | ' + e.gpa : ''}`;
-                sec.appendChild(edDiv);
-            });
-            out.appendChild(sec);
         }
 
         // -- Internships --
-        const intArr = gatherInternships();
-        if (intArr.length) {
-            const sec = document.createElement('div');
-            sec.className = "section";
-            sec.innerHTML = `<div class="section-title">Internships</div>`;
-            intArr.forEach(e => {
+        if (data.internships.length) {
+            const sec = appendAtsSection(out, 'Internships');
+            data.internships.forEach(e => {
                 const intDiv = document.createElement('div');
-                intDiv.innerHTML = `<div class="internship-header">${e.org} (${e.date})</div>
-                    <div class="internship-role">${e.role}</div>`;
+                intDiv.className = "internship-item ats-item";
+                const heading = [e.role, e.org].filter(Boolean).join(' — ');
+                intDiv.innerHTML = `<div class="job-header">
+                        <span class="job-title">${escapeHtml(heading)}</span>
+                        <span class="job-date">${escapeHtml(e.date)}</span>
+                    </div>`;
                 if (e.desc.length) {
                     const ul = document.createElement('ul');
                     e.desc.forEach(line => {
-                        const li = document.createElement('li'); li.textContent = line; ul.appendChild(li);
+                        const li = document.createElement('li');
+                        li.textContent = line;
+                        ul.appendChild(li);
                     });
                     intDiv.appendChild(ul);
                 }
                 sec.appendChild(intDiv);
             });
-            out.appendChild(sec);
         }
 
-        // -- Projects --
-        const prjArr = gatherProjects();
-        if (prjArr.length) {
-            const sec = document.createElement('div');
-            sec.className = "section";
-            sec.innerHTML = `<div class="section-title">Projects</div>`;
-            prjArr.forEach(p => {
+        // -- Projects (Single-column linear layout, no CSS grid) --
+        if (data.projects.length) {
+            const sec = appendAtsSection(out, 'Projects');
+            data.projects.forEach(p => {
                 const pDiv = document.createElement('div');
-                pDiv.className = "project-grid";
-                pDiv.innerHTML = `<div class="project-title">${p.name}</div>
-                                  <div>Technologies</div><div>${p.tech}</div>
-                                  <div>Description</div><div>${p.desc}</div>
-                                  <div>Roles & Responsibilities</div><div>
-                                    <ul>${p.roles.map(r => `<li>${r}</li>`).join('')}</ul>
-                                  </div>
-                                  <div>Team Size</div><div>${p.team}</div>`;
+                pDiv.className = "ats-item";
+                const meta = p.tech ? ` <span class="ats-item-meta">| ${escapeHtml(p.tech)}</span>` : '';
+                pDiv.innerHTML = `<div class="ats-item-title">${escapeHtml(p.name)}${meta}</div>`;
+                if (p.desc) {
+                    const descEl = document.createElement('div');
+                    descEl.className = 'ats-body';
+                    descEl.textContent = p.desc;
+                    pDiv.appendChild(descEl);
+                }
+                const bullets = [...p.roles];
+                if (p.team) bullets.push(`Team Size: ${p.team}`);
+                if (bullets.length) {
+                    const ul = document.createElement('ul');
+                    bullets.forEach(b => {
+                        const li = document.createElement('li');
+                        li.textContent = b;
+                        ul.appendChild(li);
+                    });
+                    pDiv.appendChild(ul);
+                }
                 sec.appendChild(pDiv);
             });
-            out.appendChild(sec);
+        }
+
+        // -- Education --
+        if (data.education.length) {
+            const sec = appendAtsSection(out, 'Education');
+            data.education.forEach(e => {
+                const edDiv = document.createElement('div');
+                edDiv.className = "ats-item";
+                const deg = [e.degree, e.field].filter(Boolean).join(' in ');
+                edDiv.innerHTML = `<div class="job-header">
+                        <span class="job-title">${escapeHtml(deg || e.university)}</span>
+                        <span class="job-date">${escapeHtml(e.year)}</span>
+                    </div>
+                    <div class="ats-body">${escapeHtml([e.university, e.gpa ? 'GPA / Percentage: ' + e.gpa : ''].filter(Boolean).join(' | '))}</div>`;
+                sec.appendChild(edDiv);
+            });
         }
 
         // -- Certifications --
-        if (getVal('certifications')) {
-            const sec = document.createElement('div');
-            sec.className = "section";
-            sec.innerHTML = `<div class="section-title">Certifications</div>
-                <div>${esc(getVal('certifications'))}</div>`;
-            out.appendChild(sec);
-        }
-
-        // -- Personal Details --
-        const personalDetails = [
-            ['Date of Birth', getVal('dob')],
-            ["Father's Name", getVal('father-name')],
-            ['Gender', getVal('gender')],
-            ['Languages Known', getVal('languages')],
-            ['Address', getVal('address')]
-        ].filter(([lbl, val]) => val);
-        if (personalDetails.length) {
-            const sec = document.createElement('div');
-            sec.className = "section";
-            sec.innerHTML = `<div class="section-title">Personal Details</div>`;
-            const table = document.createElement('div');
-            table.className = 'personal-details';
-            personalDetails.forEach(([lbl, val]) => {
-                const labelDiv = document.createElement('div');
-                labelDiv.className = 'detail-label';
-                labelDiv.textContent = lbl;
-                const valDiv = document.createElement('div');
-                valDiv.textContent = val;
-                table.appendChild(labelDiv);
-                table.appendChild(valDiv);
+        if (data.certifications) {
+            const sec = appendAtsSection(out, 'Certifications');
+            const certs = data.certifications.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+            const ul = document.createElement('ul');
+            certs.forEach(c => {
+                const li = document.createElement('li');
+                li.textContent = c;
+                ul.appendChild(li);
             });
-            sec.appendChild(table);
-            out.appendChild(sec);
+            sec.appendChild(ul);
         }
 
-        // -- Declaration & Signature --
-        const decl = document.createElement('div');
-        decl.className = "declaration";
-        decl.innerHTML = `<div class="section-title">Declaration</div>
-            <div class="declaration-text">${esc(getVal('declaration'))}</div>
-            <div class="signature-line">
-                <div></div>
-                <div class="signature-place">Signature</div>
-            </div>`;
-        out.appendChild(decl);
+        // -- Optional Additional / Personal Details --
+        if (data.include_personal_details) {
+            const personalDetails = [
+                ['Date of Birth', data.dob],
+                ['Gender', data.gender],
+                ["Father's Name", data.father_name]
+            ].filter(([, val]) => val);
+            if (personalDetails.length) {
+                const sec = appendAtsSection(out, 'Additional Information');
+                personalDetails.forEach(([lbl, val]) => {
+                    const row = document.createElement('div');
+                    row.className = 'ats-body';
+                    row.innerHTML = `<strong>${escapeHtml(lbl)}:</strong> ${escapeHtml(val)}`;
+                    sec.appendChild(row);
+                });
+            }
+        }
+
+        // -- Optional Declaration --
+        if (data.include_declaration && data.declaration) {
+            const decl = document.createElement('div');
+            decl.className = "declaration";
+            decl.innerHTML = `<div class="section-title">Declaration</div>
+                <div class="declaration-text">${escapeHtml(data.declaration)}</div>`;
+            out.appendChild(decl);
+        }
 
         // Show/hide builder & resume
         document.getElementById('builder-view').style.display = 'none';
@@ -394,64 +567,254 @@
         return true;
     }
 
-    // ============= Download & Print ============= //
-    function downloadResume() {
-        if (!generateResume()) return;
-        setTimeout(function () {
-            const element = document.getElementById('resume-output');
-            const fullName = (document.getElementById('full-name').value.trim() || 'resume').replace(/\s+/g, '_');
-            const fileName = `${fullName}_resume.pdf`;
+    // ============= Saved Resumes Selector & Download ============= //
+    function updateEditingBanner(title, fileUrl) {
+        const banner = document.getElementById('existing-resume-banner');
+        const statusEl = document.getElementById('editing-resume-status');
+        const viewPdfLink = document.getElementById('view-existing-pdf-link');
+        const downloadBtn = document.getElementById('download-resume');
+        if (banner) banner.style.display = 'flex';
+        if (statusEl && title) {
+            statusEl.innerHTML = `<strong>Editing "${escapeHtml(title)}":</strong> Update any section below and click <strong>Update &amp; Download ATS PDF</strong> to save changes.`;
+        }
+        if (viewPdfLink) {
+            if (fileUrl) {
+                viewPdfLink.href = fileUrl;
+                viewPdfLink.style.display = 'inline-flex';
+            } else {
+                viewPdfLink.style.display = 'none';
+            }
+        }
+        if (downloadBtn) {
+            downloadBtn.innerHTML = getSelectedResumeId()
+                ? '<i class="fas fa-file-pdf"></i> Update &amp; Download ATS PDF'
+                : '<i class="fas fa-file-pdf"></i> Download ATS PDF';
+        }
+    }
 
-            const opt = {
-                margin: [10, 10, 10, 10],
-                filename: fileName,
-                image: { type: 'jpeg', quality: 0.98 },
-                html2canvas: {
-                    scale: 2,
-                    useCORS: true,
-                    letterRendering: true,
-                    scrollY: 0
-                },
-                jsPDF: {
-                    unit: 'mm',
-                    format: 'a4',
-                    orientation: 'portrait'
-                },
-                pagebreak: {
-                    mode: ['avoid-all', 'css', 'legacy'],
-                    avoid: ['.section', '.section-title', '.personal-details', '.declaration', '.job-item', '.project-grid', '.internship-item']
+    function clearBuilderFields() {
+        const form = document.getElementById('resume-form');
+        if (form) form.reset();
+        const dobEl = document.getElementById('dob');
+        if (dobEl && dobEl._flatpickr) dobEl._flatpickr.clear();
+        [
+            'personal-skills-container',
+            'technical-skills-container',
+            'experience-container',
+            'education-container',
+            'internship-container',
+            'project-container'
+        ].forEach(id => {
+            const c = document.getElementById(id);
+            if (c) clearContainer(c);
+        });
+        addEducation();
+        const declEl = document.getElementById('declaration');
+        if (declEl) declEl.value = DEFAULT_DECLARATION;
+    }
+
+    function loadResumeIntoEditor(resumeObj) {
+        if (!resumeObj) return;
+        setSelectedResumeId(resumeObj.id);
+        const data = resumeObj.resume_data && typeof resumeObj.resume_data === 'object'
+            ? { ...resumeObj.resume_data, resume_title: resumeObj.resume_data.resume_title || resumeObj.title }
+            : { resume_title: resumeObj.title };
+        if (!populateResumeForm(data)) {
+            clearBuilderFields();
+            const titleInput = document.getElementById('resume-title');
+            if (titleInput) titleInput.value = resumeObj.title || '';
+        }
+        updateEditingBanner(resumeObj.title, resumeObj.file_url);
+        renderSavedResumesList();
+        showStepFn(1);
+    }
+
+    function handleSelectSavedResume(resumeId) {
+        fetch(`/student/resumes/${encodeURIComponent(resumeId)}/select/`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: getCSRFToken() ? { 'X-CSRFToken': getCSRFToken() } : {}
+        })
+            .then(res => {
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return res.json();
+            })
+            .then(payload => {
+                if (payload.status === 'success' && payload.resume) {
+                    savedResumesState = savedResumesState.map(item =>
+                        item.id === payload.resume.id
+                            ? payload.resume
+                            : { ...item, is_primary: false }
+                    );
+                    loadResumeIntoEditor(payload.resume);
                 }
-            };
-
-            html2pdf().set(opt).from(element).outputPdf('blob').then(function (pdfBlob) {
-                // Download PDF
-                const link = document.createElement('a');
-                link.href = URL.createObjectURL(pdfBlob);
-                link.download = fileName;
-                link.click();
-
-                // Secure upload
-                const formData = new FormData();
-                formData.append('resume', pdfBlob, fileName);
-                if (getCSRFToken()) formData.append('csrfmiddlewaretoken', getCSRFToken());
-
-                fetch('/student/upload_resume/', {
-                    method: 'POST',
-                    body: formData,
-                    credentials: 'include',
-                    headers: getCSRFToken() ? { 'X-CSRFToken': getCSRFToken() } : {}
-                })
-                    .then(res => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
-                    .then(data => {
-                        if (data.status === 'success') {
-                            alert("Resume uploaded and saved successfully.");
-                        } else {
-                            alert("Resume upload failed.");
-                        }
-                    })
-                    .catch(() => { alert('Upload failed.'); });
+            })
+            .catch(() => {
+                const localItem = savedResumesState.find(item => item.id === resumeId);
+                if (localItem) loadResumeIntoEditor(localItem);
             });
-        }, 100);
+    }
+
+    function handleDeleteSavedResume(resumeId) {
+        if (!confirm("Delete this saved resume?")) return;
+        fetch(`/student/resumes/${encodeURIComponent(resumeId)}/delete/`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: getCSRFToken() ? { 'X-CSRFToken': getCSRFToken() } : {}
+        })
+            .then(res => {
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return res.json();
+            })
+            .then(payload => {
+                if (payload.status === 'success') {
+                    savedResumesState = Array.isArray(payload.resumes) ? payload.resumes : [];
+                    if (getSelectedResumeId() === resumeId) {
+                        const nextActive = savedResumesState.find(r => r.id === payload.active_resume_id) || savedResumesState[0];
+                        if (nextActive) {
+                            loadResumeIntoEditor(nextActive);
+                        } else {
+                            setSelectedResumeId('');
+                            clearBuilderFields();
+                            const banner = document.getElementById('existing-resume-banner');
+                            if (banner) banner.style.display = 'none';
+                            const downloadBtn = document.getElementById('download-resume');
+                            if (downloadBtn) downloadBtn.innerHTML = '<i class="fas fa-file-pdf"></i> Download ATS PDF';
+                        }
+                    }
+                    renderSavedResumesList();
+                }
+            })
+            .catch(() => alert('Failed to delete saved resume.'));
+    }
+
+    function renderSavedResumesList() {
+        const card = document.getElementById('saved-resumes-card');
+        const listEl = document.getElementById('saved-resumes-list');
+        if (!card || !listEl) return;
+        if (!savedResumesState.length) {
+            card.style.display = 'none';
+            clearContainer(listEl);
+            return;
+        }
+        card.style.display = 'block';
+        clearContainer(listEl);
+        const activeEditId = getSelectedResumeId();
+
+        savedResumesState.forEach(item => {
+            const isSelected = item.id === activeEditId;
+            const row = document.createElement('div');
+            row.className = `saved-resume-item${isSelected ? ' is-selected' : ''}`;
+
+            const badges = [];
+            if (item.is_primary) badges.push('<span class="saved-resume-badge">Active</span>');
+            if (isSelected) badges.push('<span class="saved-resume-badge editing">Editing</span>');
+
+            const subParts = [item.file_name, item.updated_at ? `Updated ${item.updated_at}` : ''].filter(Boolean);
+            row.innerHTML = `
+                <div class="saved-resume-meta">
+                    <div class="saved-resume-name">${escapeHtml(item.title || 'ATS Resume')} ${badges.join(' ')}</div>
+                    <div class="saved-resume-sub">${escapeHtml(subParts.join(' • ') || 'Saved draft')}</div>
+                </div>
+                <div class="saved-resume-actions">
+                    <button type="button" class="saved-resume-btn edit-btn">
+                        <i class="fas fa-edit"></i> ${isSelected ? 'Editing Details' : 'Select & Edit'}
+                    </button>
+                    ${item.file_url ? `<a href="${encodeURI(item.file_url)}" target="_blank" rel="noopener" class="saved-resume-btn"><i class="fas fa-file-pdf"></i> View PDF</a>` : ''}
+                    <button type="button" class="saved-resume-btn delete-btn">
+                        <i class="fas fa-trash"></i> Delete
+                    </button>
+                </div>
+            `;
+            row.querySelector('.edit-btn').addEventListener('click', () => handleSelectSavedResume(item.id));
+            row.querySelector('.delete-btn').addEventListener('click', () => handleDeleteSavedResume(item.id));
+            listEl.appendChild(row);
+        });
+    }
+
+    function refreshSavedResumesList() {
+        const form = document.getElementById('resume-form');
+        const listUrl = form?.dataset?.listResumesUrl;
+        if (!listUrl) return;
+        fetch(listUrl, { credentials: 'include' })
+            .then(res => (res.ok ? res.json() : null))
+            .then(payload => {
+                if (payload && Array.isArray(payload.resumes)) {
+                    savedResumesState = payload.resumes;
+                    renderSavedResumesList();
+                }
+            })
+            .catch(() => {});
+    }
+
+    function downloadResume() {
+        const data = gatherResumePayload();
+        if (!validateResumeData(data)) return;
+        generateResume();
+
+        const form = document.getElementById('resume-form');
+        const endpoint = form?.dataset?.generateAtsUrl || '/student/generate_ats_resume/';
+        const safeName = (data.full_name || 'resume').replace(/\s+/g, '_');
+        const fileName = `${safeName}_ATS_Resume.pdf`;
+        const downloadBtn = document.getElementById('download-resume');
+        const originalText = downloadBtn ? downloadBtn.textContent : '';
+        if (downloadBtn) {
+            downloadBtn.disabled = true;
+            downloadBtn.textContent = 'Generating ATS PDF...';
+        }
+
+        fetch(endpoint, {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(getCSRFToken() ? { 'X-CSRFToken': getCSRFToken() } : {})
+            },
+            body: JSON.stringify(data)
+        })
+            .then(async res => {
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.message || `HTTP ${res.status}`);
+                }
+                const saved = res.headers.get('X-Resume-Saved') === 'true';
+                const resumeId = res.headers.get('X-Resume-Id') || '';
+                const resumeTitle = res.headers.get('X-Resume-Title') || '';
+                const resumeUrl = res.headers.get('X-Resume-Url') || '';
+                const pdfBlob = await res.blob();
+                return { pdfBlob, saved, resumeId, resumeTitle, resumeUrl };
+            })
+            .then(({ pdfBlob, saved, resumeId, resumeTitle, resumeUrl }) => {
+                const url = URL.createObjectURL(pdfBlob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = fileName;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                if (saved) {
+                    if (resumeId) setSelectedResumeId(resumeId);
+                    if (resumeTitle) {
+                        const titleInput = document.getElementById('resume-title');
+                        if (titleInput && !titleInput.value.trim()) titleInput.value = resumeTitle;
+                    }
+                    updateEditingBanner(resumeTitle || data.resume_title || data.full_name, resumeUrl);
+                    refreshSavedResumesList();
+                    alert("ATS-friendly resume PDF downloaded and saved on your profile.");
+                }
+            })
+            .catch(err => {
+                alert(err.message || 'Failed to generate ATS resume PDF.');
+            })
+            .finally(() => {
+                if (downloadBtn) {
+                    downloadBtn.disabled = false;
+                    downloadBtn.innerHTML = getSelectedResumeId()
+                        ? '<i class="fas fa-file-pdf"></i> Update &amp; Download ATS PDF'
+                        : '<i class="fas fa-file-pdf"></i> Download ATS PDF';
+                }
+            });
     }
 
     function printResume() {
@@ -501,10 +864,59 @@
 
 
 
-        // Default: One education field & declaration
-        addEducation();
-        document.getElementById('declaration').value =
-            "I hereby declare that the information furnished above is true, complete, and correct to the best of my knowledge and belief.";
+        // Pre-populate saved resumes selector and previously saved resume data if present
+        const savedListScript = document.getElementById('saved-resumes-list-data');
+        if (savedListScript) {
+            try {
+                const parsedList = JSON.parse(savedListScript.textContent || '[]');
+                if (Array.isArray(parsedList)) savedResumesState = parsedList;
+            } catch (_) {
+                savedResumesState = [];
+            }
+        }
+        setSelectedResumeId(document.getElementById('resume-form')?.dataset?.selectedResumeId || '');
+
+        let populatedSaved = false;
+        const savedScript = document.getElementById('saved-resume-data');
+        if (savedScript) {
+            try {
+                const savedData = JSON.parse(savedScript.textContent || '{}');
+                populatedSaved = populateResumeForm(savedData);
+            } catch (_) {
+                populatedSaved = false;
+            }
+        }
+        if (!populatedSaved) {
+            addEducation();
+            document.getElementById('declaration').value = DEFAULT_DECLARATION;
+        }
+        renderSavedResumesList();
+
+        const newResumeBtn = document.getElementById('new-resume-btn');
+        if (newResumeBtn) {
+            newResumeBtn.addEventListener('click', function () {
+                setSelectedResumeId('');
+                clearBuilderFields();
+                const banner = document.getElementById('existing-resume-banner');
+                if (banner) banner.style.display = 'none';
+                const downloadBtn = document.getElementById('download-resume');
+                if (downloadBtn) downloadBtn.innerHTML = '<i class="fas fa-file-pdf"></i> Download ATS PDF';
+                renderSavedResumesList();
+                showStep(1);
+                document.getElementById('resume-title')?.focus();
+            });
+        }
+
+        const resetBtn = document.getElementById('reset-resume-form');
+        if (resetBtn) {
+            resetBtn.addEventListener('click', function () {
+                if (!confirm("Clear all resume fields and start a fresh form? Your existing PDF stays saved until you download a new one.")) {
+                    return;
+                }
+                clearBuilderFields();
+                showStep(1);
+            });
+        }
 
         // Add button event handlers (NO inline handlers in HTML!)
         document.getElementById('add-personal-skill').addEventListener('click', addPersonalSkill);
@@ -616,6 +1028,7 @@
         });
 
         // Initialize Step 1
+        showStepFn = showStep;
         showStep(1);
     });
 

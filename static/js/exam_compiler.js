@@ -146,6 +146,25 @@ class ExamCompiler {
         this.initializeCodeEditor();
         this.attachEventListeners();
         this.loadSavedCode(); // Auto-load saved code
+
+        if (window.COLLEGE_COMPILER_DISABLED) {
+            const runBtn = this.container.querySelector('[data-action="run-code"]');
+            if (runBtn) {
+                runBtn.disabled = true;
+                runBtn.innerHTML = '<i class="fas fa-lock"></i> Compiler Disabled';
+                runBtn.style.opacity = '0.6';
+                runBtn.style.cursor = 'not-allowed';
+            }
+            const outputDiv = document.getElementById(`output-${this.questionId}`);
+            if (outputDiv) {
+                outputDiv.innerHTML = '<div class="output-placeholder" style="color: #dc2626; font-weight:600;"><i class="fas fa-lock"></i> Online Code Compiler is disabled for your institution.</div>';
+            }
+            const statusSpan = document.getElementById(`status-${this.questionId}`);
+            if (statusSpan) {
+                statusSpan.textContent = 'Disabled';
+                statusSpan.style.color = '#dc3545';
+            }
+        }
     }
 
     initializeCodeEditor() {
@@ -555,6 +574,19 @@ echo "Hello, World!\\n";
             return;
         }
 
+<<<<<<< Updated upstream
+=======
+        if (window.COLLEGE_COMPILER_DISABLED) {
+            outputDiv.innerHTML = '<div class="output-error" style="background:#fef2f2; border:1px solid #fecaca; color:#dc2626; padding:12px; border-radius:8px; font-weight:600;"><i class="fas fa-lock"></i> Online Code Compiler is disabled for your institution.</div>';
+            statusSpan.textContent = 'Disabled';
+            statusSpan.style.color = '#dc3545';
+            runBtn.disabled = true;
+            runBtn.innerHTML = '<i class="fas fa-ban"></i> Compiler Disabled';
+            return;
+        }
+
+        // Show loading state
+>>>>>>> Stashed changes
         const startTime = performance.now();
         const summary = document.getElementById(`results-summary-${this.questionId}`);
         const caseList = document.getElementById(`case-list-${this.questionId}`);
@@ -612,7 +644,21 @@ echo "Hello, World!\\n";
                 })
             });
 
+<<<<<<< Updated upstream
             let data;
+=======
+            if (response.status === 403) {
+                const errData = await response.json().catch(() => ({}));
+                const errMsg = errData.error || errData.message || 'Online Code Compiler is disabled for your institution.';
+                outputDiv.innerHTML = `<div class="output-error" style="background:#fef2f2; border:1px solid #fecaca; color:#dc2626; padding:12px; border-radius:8px; font-weight:600;"><i class="fas fa-lock"></i> ${this.escapeHtml(errMsg)}</div>`;
+                statusSpan.textContent = 'Disabled';
+                statusSpan.style.color = '#dc3545';
+                runBtn.disabled = true;
+                runBtn.innerHTML = '<i class="fas fa-ban"></i> Compiler Disabled';
+                return;
+            }
+
+>>>>>>> Stashed changes
             if (response.status === 202) {
                 const queued = await readCompilerResponse(response);
                 if (!queued.job_id) {

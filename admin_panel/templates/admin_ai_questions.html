@@ -1,0 +1,897 @@
+{% extends 'admin_base.html' %}
+{% load static %}
+
+{% block title %}AI Question Engine & Central Bank{% endblock %}
+
+{% block extra_head %}
+<meta name="csrf-token" content="{{ csrf_token }}">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<style>
+  :root {
+    --ai-purple: #7928ca;
+    --ai-cyan: #00dfd8;
+    --ai-gradient: linear-gradient(135deg, #7928ca 0%, #ff0080 50%, #ff4b4b 100%);
+    --ai-gradient-subtle: linear-gradient(135deg, rgba(121, 40, 202, 0.08) 0%, rgba(255, 0, 128, 0.08) 100%);
+  }
+
+  .ai-header-banner {
+    background: linear-gradient(135deg, #0b2540 0%, #1e1e38 50%, #2a1147 100%);
+    border-radius: 16px;
+    padding: 28px 32px;
+    color: white;
+    margin-bottom: 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.2);
+    position: relative;
+    overflow: hidden;
+  }
+  .ai-header-banner::before {
+    content: '';
+    position: absolute;
+    top: -50%;
+    right: -20%;
+    width: 350px;
+    height: 350px;
+    background: radial-gradient(circle, rgba(121, 40, 202, 0.35) 0%, transparent 70%);
+    pointer-events: none;
+  }
+  .ai-badge-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(255, 255, 255, 0.15);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    color: #00dfd8;
+  }
+  .ai-header-title {
+    font-size: 26px;
+    font-weight: 800;
+    margin: 8px 0 4px 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .ai-header-subtitle {
+    color: #cbd5e1;
+    font-size: 14px;
+    margin: 0;
+  }
+
+  /* Stats grid */
+  .ai-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  .ai-stat-card {
+    background: white;
+    border-radius: 14px;
+    padding: 18px 20px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+    transition: transform 0.2s, box-shadow 0.2s;
+  }
+  .ai-stat-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 16px rgba(0,0,0,0.08);
+  }
+  .ai-stat-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+  }
+  .ai-stat-icon.purple { background: rgba(121, 40, 202, 0.12); color: #7928ca; }
+  .ai-stat-icon.cyan { background: rgba(0, 180, 216, 0.12); color: #0096c7; }
+  .ai-stat-icon.green { background: rgba(16, 185, 129, 0.12); color: #10b981; }
+  .ai-stat-icon.orange { background: rgba(245, 158, 11, 0.12); color: #f59e0b; }
+  .ai-stat-val {
+    font-size: 24px;
+    font-weight: 800;
+    color: #0f172a;
+    line-height: 1.1;
+  }
+  .ai-stat-lbl {
+    font-size: 13px;
+    color: #64748b;
+    font-weight: 500;
+  }
+
+  /* Actions Toolbar */
+  .ai-toolbar-card {
+    background: white;
+    border-radius: 14px;
+    padding: 18px 24px;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+    margin-bottom: 24px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+  }
+  .ai-toolbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .btn-ai-primary {
+    background: linear-gradient(135deg, #008037 0%, #00a847 100%);
+    color: white;
+    border: none;
+    border-radius: 10px;
+    padding: 10px 18px;
+    font-size: 14px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0, 128, 55, 0.25);
+    transition: all 0.2s;
+  }
+  .btn-ai-primary:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(0, 128, 55, 0.35);
+  }
+  .btn-ai-purple {
+    background: linear-gradient(135deg, #7928ca 0%, #ff0080 100%);
+    color: white;
+    border: none;
+    border-radius: 10px;
+    padding: 10px 18px;
+    font-size: 14px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(121, 40, 202, 0.25);
+    transition: all 0.2s;
+  }
+  .btn-ai-purple:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(121, 40, 202, 0.35);
+  }
+  .btn-ai-outline {
+    background: white;
+    color: #334155;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 9px 16px;
+    font-size: 14px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .btn-ai-outline:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+  }
+  .btn-ai-danger {
+    background: white;
+    color: #ef4444;
+    border: 1px solid #fecaca;
+    border-radius: 10px;
+    padding: 9px 16px;
+    font-size: 14px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+  .btn-ai-danger:hover {
+    background: #fef2f2;
+    border-color: #ef4444;
+  }
+
+  /* Filter bar */
+  .ai-filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+  }
+  .ai-search-box {
+    position: relative;
+    min-width: 260px;
+  }
+  .ai-search-box input {
+    width: 100%;
+    padding: 9px 12px 9px 36px;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    font-size: 14px;
+    outline: none;
+    transition: border 0.2s;
+  }
+  .ai-search-box input:focus {
+    border-color: #7928ca;
+    box-shadow: 0 0 0 3px rgba(121, 40, 202, 0.1);
+  }
+  .ai-search-box i {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #94a3b8;
+  }
+  .ai-select {
+    padding: 9px 14px;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    font-size: 14px;
+    background: white;
+    outline: none;
+    color: #334155;
+  }
+
+  /* Table styling */
+  .ai-table-card {
+    background: white;
+    border-radius: 14px;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+    overflow: hidden;
+  }
+  .ai-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  .ai-table th {
+    background: #f8fafc;
+    color: #475569;
+    font-weight: 600;
+    text-transform: uppercase;
+    font-size: 12px;
+    letter-spacing: 0.5px;
+    padding: 14px 18px;
+    border-bottom: 1px solid #e2e8f0;
+    text-align: left;
+  }
+  .ai-table td {
+    padding: 14px 18px;
+    border-bottom: 1px solid #f1f5f9;
+    color: #1e293b;
+    vertical-align: top;
+  }
+  .ai-table tr:hover td {
+    background: #fafafa;
+  }
+  .badge-topic {
+    background: #eff6ff;
+    color: #1d4ed8;
+    border: 1px solid #bfdbfe;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    display: inline-block;
+  }
+  .badge-diff {
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+  .badge-diff.easy { background: #dcfce7; color: #15803d; }
+  .badge-diff.medium { background: #fef3c7; color: #b45309; }
+  .badge-diff.hard { background: #fee2e2; color: #b91c1c; }
+
+  .q-options-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .q-option-chip {
+    background: #f1f5f9;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    color: #475569;
+  }
+  .q-option-chip.is-correct {
+    background: #dcfce7;
+    color: #15803d;
+    font-weight: 600;
+    border: 1px solid #86efac;
+  }
+
+  /* Modal styling */
+  .ai-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 9999;
+    padding: 20px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  .ai-modal-backdrop.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .ai-modal-card {
+    background: white;
+    border-radius: 16px;
+    width: 100%;
+    max-width: 600px;
+    box-shadow: 0 20px 40px rgba(0,0,0,0.25);
+    overflow: hidden;
+    transform: scale(0.95);
+    transition: transform 0.2s ease;
+  }
+  .ai-modal-backdrop.open .ai-modal-card {
+    transform: scale(1);
+  }
+  .ai-modal-header {
+    background: linear-gradient(135deg, #0b2540 0%, #1e1e38 100%);
+    color: white;
+    padding: 20px 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .ai-modal-body {
+    padding: 24px;
+  }
+
+  /* Drag drop zone */
+  .drop-zone {
+    border: 2px dashed #cbd5e1;
+    border-radius: 12px;
+    padding: 32px 20px;
+    text-align: center;
+    cursor: pointer;
+    background: #f8fafc;
+    transition: all 0.2s;
+  }
+  .drop-zone:hover, .drop-zone.dragover {
+    border-color: #7928ca;
+    background: rgba(121, 40, 202, 0.04);
+  }
+  .drop-zone i {
+    font-size: 42px;
+    color: #7928ca;
+    margin-bottom: 12px;
+  }
+
+  /* Pagination */
+  .ai-pagination {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 16px 20px;
+    border-top: 1px solid #e2e8f0;
+    font-size: 14px;
+    color: #64748b;
+  }
+  .ai-page-btns {
+    display: flex;
+    gap: 8px;
+  }
+  .btn-page {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 16px;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #1e293b !important;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 13px;
+    transition: all 0.15s ease;
+  }
+  .btn-page:not(:disabled):hover {
+    background: #f1f5f9;
+    border-color: #94a3b8;
+    color: #0f172a !important;
+  }
+  .btn-page:disabled {
+    background: #f8fafc;
+    border-color: #e2e8f0;
+    color: #94a3b8 !important;
+    cursor: not-allowed;
+    opacity: 0.7;
+  }
+  .btn-page i {
+    color: inherit;
+    font-size: 12px;
+  }
+  body.dark-mode .btn-page {
+    background: #1e293b;
+    border-color: #334155;
+    color: #f1f5f9 !important;
+  }
+  body.dark-mode .btn-page:not(:disabled):hover {
+    background: #334155;
+    border-color: #475569;
+    color: #ffffff !important;
+  }
+  body.dark-mode .btn-page:disabled {
+    background: #0f172a;
+    border-color: #1e293b;
+    color: #64748b !important;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div style="display:none;" id="csrfHolder">{% csrf_token %}</div>
+<div class="ai-dashboard-container" style="padding: 24px; max-width: 1400px; margin: 0 auto;">
+
+  <!-- HEADER BANNER -->
+  <div class="ai-header-banner">
+    <div>
+      <span class="ai-badge-chip"><i class="fas fa-sparkles"></i> Atom AI Engine v4.2</span>
+      <h1 class="ai-header-title"><i class="fas fa-brain" style="color: #ff0080;"></i> Centralized AI Question Repository</h1>
+      <p class="ai-header-subtitle">Bulk upload 5,000+ curated questions. Powers dynamic, personalized AI assessments for students and colleges.</p>
+    </div>
+    <div>
+      <button id="openUploadBtn" class="btn-ai-primary" style="padding: 12px 22px; font-size: 15px;">
+        <i class="fas fa-cloud-arrow-up"></i> Bulk Upload Questions
+      </button>
+    </div>
+  </div>
+
+  <!-- STATS GRID -->
+  <div class="ai-stats-grid">
+    <div class="ai-stat-card">
+      <div class="ai-stat-icon purple"><i class="fas fa-database"></i></div>
+      <div>
+        <div class="ai-stat-val" id="statTotalCount">{{ total_count }}</div>
+        <div class="ai-stat-lbl">Questions in Bank</div>
+      </div>
+    </div>
+    <div class="ai-stat-card">
+      <div class="ai-stat-icon cyan"><i class="fas fa-tags"></i></div>
+      <div>
+        <div class="ai-stat-val">{{ topics_list|length }}</div>
+        <div class="ai-stat-lbl">Active Subject Topics</div>
+      </div>
+    </div>
+    <div class="ai-stat-card">
+      <div class="ai-stat-icon green"><i class="fas fa-gauge-high"></i></div>
+      <div>
+        <div class="ai-stat-val" style="font-size: 16px;">
+          <span style="color: #10b981;">{{ diff_stats.easy }}E</span> • 
+          <span style="color: #f59e0b;">{{ diff_stats.medium }}M</span> • 
+          <span style="color: #ef4444;">{{ diff_stats.hard }}H</span>
+        </div>
+        <div class="ai-stat-lbl">Difficulty Distribution</div>
+      </div>
+    </div>
+    <div class="ai-stat-card">
+      <div class="ai-stat-icon orange"><i class="fas fa-robot"></i></div>
+      <div>
+        <div class="ai-stat-val">{{ total_sessions }}</div>
+        <div class="ai-stat-lbl">AI Tests Generated</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOOLBAR -->
+  <div class="ai-toolbar-card">
+    <div class="ai-filter-row">
+      <div class="ai-search-box">
+        <i class="fas fa-search"></i>
+        <input type="text" id="searchInput" placeholder="Search questions, concepts, keywords...">
+      </div>
+      <select id="topicFilter" class="ai-select">
+        <option value="all">All Topics ({{ topics_list|length }})</option>
+        {% for t in topics_list %}
+        <option value="{{ t.topic }}">{{ t.topic }} ({{ t.cnt }})</option>
+        {% endfor %}
+      </select>
+      <select id="diffFilter" class="ai-select">
+        <option value="all">All Difficulties</option>
+        <option value="easy">Easy</option>
+        <option value="medium">Medium</option>
+        <option value="hard">Hard</option>
+      </select>
+    </div>
+
+    <div class="ai-toolbar-actions">
+      <div class="dropdown-wrapper" style="position: relative; display: inline-block;">
+        <button id="downloadTemplateBtn" class="btn-ai-outline">
+          <i class="fas fa-file-excel" style="color: #10b981;"></i> Download Sample Template (CSV / Excel)
+        </button>
+      </div>
+      <button id="seedSampleBtn" class="btn-ai-purple" title="Populate 20+ verified sample questions">
+        <i class="fas fa-wand-magic-sparkles"></i> Quick Seed (20 Questions)
+      </button>
+      <button id="clearAllBtn" class="btn-ai-danger" title="Purge Question Bank">
+        <i class="fas fa-trash-can"></i> Clear All
+      </button>
+    </div>
+  </div>
+
+  <!-- QUESTIONS TABLE -->
+  <div class="ai-table-card">
+    <table class="ai-table" id="questionsTable">
+      <thead>
+        <tr>
+          <th style="width: 50px;">#</th>
+          <th style="width: 140px;">Topic & Level</th>
+          <th>Question Statement & Choices</th>
+          <th style="width: 200px;">Correct Answer & Explanation</th>
+          <th style="width: 80px; text-align: center;">Action</th>
+        </tr>
+      </thead>
+      <tbody id="questionsTableBody">
+        <tr>
+          <td colspan="5" style="text-align: center; padding: 40px; color: #64748b;">
+            <i class="fas fa-spinner fa-spin fa-2x"></i><br>Loading AI Question Bank...
+          </td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="ai-pagination">
+      <span id="pageInfo">Showing 0 of 0</span>
+      <div class="ai-page-btns">
+        <button id="prevPageBtn" class="btn-page" disabled><i class="fas fa-chevron-left"></i> Prev</button>
+        <button id="nextPageBtn" class="btn-page" disabled>Next <i class="fas fa-chevron-right"></i></button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- BULK UPLOAD MODAL -->
+<div id="uploadModal" class="ai-modal-backdrop">
+  <div class="ai-modal-card">
+    <div class="ai-modal-header">
+      <h3 style="margin: 0; font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 8px;">
+        <i class="fas fa-cloud-arrow-up" style="color: #00dfd8;"></i> Bulk Upload AI Questions
+      </h3>
+      <button type="button" id="closeUploadModalBtn" style="background: none; border: none; color: white; font-size: 20px; cursor: pointer;">&times;</button>
+    </div>
+    <div class="ai-modal-body">
+      <p style="color: #475569; font-size: 14px; margin-top: 0; line-height: 1.5;">
+        Upload your question set (up to <strong>5,000+ questions</strong>) in <strong>.xlsx</strong> or <strong>.csv</strong> format. Questions will be parsed and indexed instantly for AI test generation.
+      </p>
+
+      <div class="drop-zone" id="dropZone">
+        <i class="fas fa-file-circle-plus"></i>
+        <div style="font-weight: 600; font-size: 15px; color: #1e293b; margin-bottom: 4px;">Click to browse or drag and drop your file here</div>
+        <div style="font-size: 13px; color: #64748b;">Supported files: .xlsx, .xls, .csv</div>
+        <input type="file" id="fileInput" accept=".csv, .xlsx, .xls" style="display: none;">
+      </div>
+
+      <div id="fileSelectedInfo" style="margin-top: 14px; display: none; padding: 10px 14px; background: #f1f5f9; border-radius: 8px; font-size: 13px; font-weight: 600; color: #334155; display: flex; align-items: center; justify-content: space-between;">
+        <span id="selectedFileName"><i class="fas fa-file-excel"></i> sample.xlsx</span>
+        <button type="button" id="removeFileBtn" style="color: #ef4444; background: none; border: none; cursor: pointer;"><i class="fas fa-times"></i></button>
+      </div>
+
+      <div style="margin-top: 16px; padding: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 12px; color: #64748b; line-height: 1.5;">
+        <strong>Recommended Excel/CSV Columns:</strong><br>
+        <code>topic, difficulty (easy/medium/hard), question_text, opt1, opt2, opt3, opt4, correct_answer, explanation, marks</code>
+      </div>
+
+      <div style="margin-top: 20px; display: flex; justify-content: flex-end; gap: 10px;">
+        <button type="button" id="cancelUploadBtn" class="btn-ai-outline">Cancel</button>
+        <button type="button" id="submitUploadBtn" class="btn-ai-primary">
+          <i class="fas fa-upload"></i> Process & Import Questions
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  let currentPage = 1;
+  const pageSize = 15;
+  let currentFile = null;
+
+  const tableBody = document.getElementById("questionsTableBody");
+  const searchInput = document.getElementById("searchInput");
+  const topicFilter = document.getElementById("topicFilter");
+  const diffFilter = document.getElementById("diffFilter");
+  const prevPageBtn = document.getElementById("prevPageBtn");
+  const nextPageBtn = document.getElementById("nextPageBtn");
+  const pageInfo = document.getElementById("pageInfo");
+
+  // Modal elements
+  const uploadModal = document.getElementById("uploadModal");
+  const openUploadBtn = document.getElementById("openUploadBtn");
+  const closeUploadModalBtn = document.getElementById("closeUploadModalBtn");
+  const cancelUploadBtn = document.getElementById("cancelUploadBtn");
+  const dropZone = document.getElementById("dropZone");
+  const fileInput = document.getElementById("fileInput");
+  const fileSelectedInfo = document.getElementById("fileSelectedInfo");
+  const selectedFileName = document.getElementById("selectedFileName");
+  const removeFileBtn = document.getElementById("removeFileBtn");
+  const submitUploadBtn = document.getElementById("submitUploadBtn");
+
+  const downloadTemplateBtn = document.getElementById("downloadTemplateBtn");
+  const seedSampleBtn = document.getElementById("seedSampleBtn");
+  const clearAllBtn = document.getElementById("clearAllBtn");
+
+  function getCsrfToken() {
+    const serverToken = "{{ csrf_token }}";
+    if (serverToken && serverToken !== "" && serverToken.length >= 32) {
+      return serverToken;
+    }
+    const inputToken = document.querySelector('input[name="csrfmiddlewaretoken"]');
+    if (inputToken && inputToken.value && inputToken.value.length >= 32) {
+      return inputToken.value;
+    }
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    if (meta && meta.getAttribute("content") && meta.getAttribute("content").length >= 32) {
+      return meta.getAttribute("content");
+    }
+    const cookies = document.cookie.split(";");
+    for (let c of cookies) {
+      c = c.trim();
+      if (c.startsWith("csrftoken=")) {
+        const val = c.substring("csrftoken=".length);
+        if (val && val.length >= 32) return val;
+      }
+    }
+    return "";
+  }
+
+  function loadQuestions(page = 1) {
+    currentPage = page;
+    const q = searchInput.value.trim();
+    const topic = topicFilter.value;
+    const diff = diffFilter.value;
+
+    tableBody.innerHTML = `<tr><td colspan="5" style="text-align: center; padding: 40px; color: #64748b;"><i class="fas fa-spinner fa-spin fa-2x"></i><br>Fetching questions...</td></tr>`;
+
+    fetch(`/api/admin/admin/ai-questions/list/?page=${page}&page_size=${pageSize}&q=${encodeURIComponent(q)}&topic=${encodeURIComponent(topic)}&difficulty=${encodeURIComponent(diff)}`)
+      .then(res => res.json())
+      .then(data => {
+        if (!data.items || data.items.length === 0) {
+          tableBody.innerHTML = `<tr><td colspan="5" style="text-align: center; padding: 40px; color: #64748b;"><i class="fas fa-inbox fa-2x" style="margin-bottom: 8px;"></i><br>No questions found in AI Bank. Click "Bulk Upload" or "Quick Seed" to add questions.</td></tr>`;
+          pageInfo.textContent = "Showing 0 of 0";
+          prevPageBtn.disabled = true;
+          nextPageBtn.disabled = true;
+          return;
+        }
+
+        tableBody.innerHTML = "";
+        const startIdx = (data.current_page - 1) * pageSize + 1;
+
+        data.items.forEach((item, index) => {
+          const tr = document.createElement("tr");
+
+          let optionsHtml = "";
+          if (Array.isArray(item.options) && item.options.length > 0) {
+            optionsHtml = `<div class="q-options-chips">` + item.options.map(opt => {
+              const isCorrect = (String(opt).trim().toLowerCase() === String(item.correct_answer).trim().toLowerCase());
+              return `<span class="q-option-chip ${isCorrect ? 'is-correct' : ''}">${opt} ${isCorrect ? '✓' : ''}</span>`;
+            }).join("") + `</div>`;
+          }
+
+          tr.innerHTML = `
+            <td style="font-weight: 600; color: #64748b;">${startIdx + index}</td>
+            <td>
+              <span class="badge-topic">${item.topic}</span>
+              <div style="margin-top: 4px;"><span class="badge-diff ${item.difficulty}">${item.difficulty}</span></div>
+            </td>
+            <td>
+              <div style="font-weight: 600; color: #0f172a; margin-bottom: 4px;">${item.question_text}</div>
+              ${optionsHtml}
+            </td>
+            <td>
+              <div style="font-weight: 700; color: #166534; font-size: 13px; margin-bottom: 4px;">
+                <i class="fas fa-circle-check"></i> ${item.correct_answer || 'N/A'}
+              </div>
+              <div style="font-size: 12px; color: #64748b; line-height: 1.4;">${item.explanation || 'No explanation provided.'}</div>
+            </td>
+            <td style="text-align: center;">
+              <button class="delete-q-btn btn-ai-danger" data-id="${item.id}" style="padding: 6px 10px; font-size: 12px;" title="Delete question">
+                <i class="fas fa-trash"></i>
+              </button>
+            </td>
+          `;
+          tableBody.appendChild(tr);
+        });
+
+        pageInfo.textContent = `Showing ${(data.current_page - 1) * pageSize + 1}-${Math.min(data.current_page * pageSize, data.total_count)} of ${data.total_count} questions`;
+        prevPageBtn.disabled = !data.has_previous;
+        nextPageBtn.disabled = !data.has_next;
+      })
+      .catch(err => {
+        tableBody.innerHTML = `<tr><td colspan="5" style="text-align: center; padding: 30px; color: #ef4444;">Error loading questions.</td></tr>`;
+      });
+  }
+
+  // Search & Filter listeners
+  let searchTimeout = null;
+  searchInput.addEventListener("input", () => {
+    clearTimeout(searchTimeout);
+    searchTimeout = setTimeout(() => loadQuestions(1), 300);
+  });
+  topicFilter.addEventListener("change", () => loadQuestions(1));
+  diffFilter.addEventListener("change", () => loadQuestions(1));
+  prevPageBtn.addEventListener("click", () => { if (currentPage > 1) loadQuestions(currentPage - 1); });
+  nextPageBtn.addEventListener("click", () => loadQuestions(currentPage + 1));
+
+  // Delete question
+  tableBody.addEventListener("click", function(e) {
+    const btn = e.target.closest(".delete-q-btn");
+    if (!btn) return;
+    const qId = btn.dataset.id;
+    if (!confirm("Are you sure you want to delete this question from the AI repository?")) return;
+
+    fetch(`/api/admin/admin/ai-questions/delete/${qId}/`, {
+      method: "POST",
+      headers: { "X-CSRFToken": getCsrfToken() }
+    })
+      .then(res => res.json())
+      .then(data => {
+        if (data.status === "success") {
+          loadQuestions(currentPage);
+        } else {
+          alert("Error: " + data.message);
+        }
+      });
+  });
+
+  // Modal open / close
+  openUploadBtn.addEventListener("click", () => {
+    uploadModal.classList.add("open");
+  });
+  const closeModal = () => {
+    uploadModal.classList.remove("open");
+    currentFile = null;
+    fileInput.value = "";
+    fileSelectedInfo.style.display = "none";
+    dropZone.style.display = "block";
+  };
+  closeUploadModalBtn.addEventListener("click", closeModal);
+  cancelUploadBtn.addEventListener("click", closeModal);
+
+  // File Drag & Drop
+  dropZone.addEventListener("click", () => fileInput.click());
+  dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("dragover"); });
+  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+  dropZone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropZone.classList.remove("dragover");
+    if (e.dataTransfer.files.length) {
+      handleFileSelected(e.dataTransfer.files[0]);
+    }
+  });
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files.length) {
+      handleFileSelected(fileInput.files[0]);
+    }
+  });
+
+  function handleFileSelected(file) {
+    currentFile = file;
+    selectedFileName.innerHTML = `<i class="fas fa-file-excel" style="color: #10b981;"></i> ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+    dropZone.style.display = "none";
+    fileSelectedInfo.style.display = "flex";
+  }
+
+  removeFileBtn.addEventListener("click", () => {
+    currentFile = null;
+    fileInput.value = "";
+    fileSelectedInfo.style.display = "none";
+    dropZone.style.display = "block";
+  });
+
+  // Submit bulk upload
+  submitUploadBtn.addEventListener("click", () => {
+    if (!currentFile) {
+      alert("Please select an Excel (.xlsx) or CSV file to upload.");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("file", currentFile);
+
+    submitUploadBtn.disabled = true;
+    submitUploadBtn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Processing questions...`;
+
+    fetch("/api/admin/admin/ai-questions/bulk-upload/", {
+      method: "POST",
+      headers: { "X-CSRFToken": getCsrfToken() },
+      body: formData
+    })
+      .then(res => res.json())
+      .then(data => {
+        submitUploadBtn.disabled = false;
+        submitUploadBtn.innerHTML = `<i class="fas fa-upload"></i> Process & Import Questions`;
+        if (data.status === "success") {
+          alert(data.message);
+          closeModal();
+          location.reload();
+        } else {
+          alert("Upload failed: " + data.message);
+        }
+      })
+      .catch(err => {
+        submitUploadBtn.disabled = false;
+        submitUploadBtn.innerHTML = `<i class="fas fa-upload"></i> Process & Import Questions`;
+        alert("Server error uploading file: " + err);
+      });
+  });
+
+  // Download template
+  downloadTemplateBtn.addEventListener("click", () => {
+    window.location.href = "/api/admin/admin/ai-questions/download-template/?format=csv";
+  });
+
+  // Seed sample
+  seedSampleBtn.addEventListener("click", () => {
+    if (!confirm("Seed initial high-quality questions across Python, Java, Aptitude & Web Dev into the AI bank?")) return;
+    seedSampleBtn.disabled = true;
+    seedSampleBtn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Seeding...`;
+    fetch("/api/admin/admin/ai-questions/seed/", {
+      method: "POST",
+      headers: { "X-CSRFToken": getCsrfToken() }
+    })
+      .then(res => res.json())
+      .then(data => {
+        seedSampleBtn.disabled = false;
+        seedSampleBtn.innerHTML = `<i class="fas fa-wand-magic-sparkles"></i> Quick Seed (20 Questions)`;
+        if (data.status === "success") {
+          alert(data.message);
+          location.reload();
+        } else {
+          alert("Error: " + data.message);
+        }
+      });
+  });
+
+  // Clear all
+  clearAllBtn.addEventListener("click", () => {
+    if (!confirm("WARNING: Are you sure you want to delete ALL questions from the AI repository? This cannot be undone.")) return;
+    fetch("/api/admin/admin/ai-questions/clear-all/", {
+      method: "POST",
+      headers: { "X-CSRFToken": getCsrfToken() }
+    })
+      .then(res => res.json())
+      .then(data => {
+        alert(data.message);
+        location.reload();
+      });
+  });
+
+  // Initial load
+  loadQuestions(1);
+});
+</script>
+{% endblock %}
+

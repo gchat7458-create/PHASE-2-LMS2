@@ -1,6 +1,7 @@
 #admin_panel/views.py
 import re
 import json
+from college.permissions import feature_required
 from django.views.decorators.http import require_http_methods
 from django.shortcuts import render,redirect
 from django.urls import reverse
@@ -177,35 +178,85 @@ def _topic_analysis_for_exam_result(result, question_meta):
     return {"text": " ; ".join(chunks), "topics": topics}
 
 
-def is_admin(user):
+def is_super_admin(user):
     return user.is_authenticated and user.role == 'admin'
 
+def is_admin(user):
+    return user.is_authenticated and user.role in ('admin', 'college_admin', 'faculty')
 
-def _build_admin_dashboard_stats():
+
+def _build_admin_dashboard_stats(request=None):
     today = datetime.today().date()
+    from college.permissions import get_user_college
+    user_col = get_user_college(request.user) if request and request.user.is_authenticated and request.user.role in ('college_admin', 'faculty') else None
+
+    if user_col:
+        students_count = StudentProfile.objects.filter(college=user_col).count()
+        colleges_count = 1
+        active_colleges_count = 1 if user_col.is_active else 0
+        courses_count = Course.objects.filter(college_courses__college=user_col).count()
+        sections_count = Section.objects.filter(studentprofile__college=user_col).distinct().count()
+        trainers_count = TrainerProfile.objects.filter(Q(college=user_col) | Q(college__isnull=True)).count()
+        exams_count = Exam.objects.filter(
+            Q(created_by=request.user) |
+            Q(created_by__college_admin_profile__college=user_col) |
+            Q(created_by__faculty_profile__college=user_col) |
+            Q(schedules__college=user_col)
+        ).distinct().count()
+        scheduled_exams_count = ScheduledExam.objects.filter(college=user_col).count()
+        sessions_count = SessionSchedule.objects.filter(college=user_col).count()
+        today_sessions_count = SessionSchedule.objects.filter(college=user_col, date=today).count()
+        feedback_count = SessionTrainerFeedback.objects.filter(session__college=user_col).count()
+        domains_count = Domain.objects.count()
+        subdomains_count = SubDomain.objects.count()
+    else:
+        students_count = StudentProfile.objects.count()
+        colleges_count = College.objects.count()
+        active_colleges_count = College.objects.filter(is_active=True).count()
+        courses_count = Course.objects.count()
+        sections_count = Section.objects.count()
+        trainers_count = TrainerProfile.objects.count()
+        domains_count = Domain.objects.count()
+        subdomains_count = SubDomain.objects.count()
+        exams_count = Exam.objects.count()
+        scheduled_exams_count = ScheduledExam.objects.count()
+        sessions_count = SessionSchedule.objects.count()
+        today_sessions_count = SessionSchedule.objects.filter(date=today).count()
+        feedback_count = SessionTrainerFeedback.objects.count()
+
     return {
-        "students": StudentProfile.objects.count(),
-        "colleges": College.objects.count(),
-        "active_colleges": College.objects.filter(is_active=True).count(),
-        "courses": Course.objects.count(),
-        "sections": Section.objects.count(),
-        "trainers": TrainerProfile.objects.count(),
-        "domains": Domain.objects.count(),
-        "subdomains": SubDomain.objects.count(),
-        "exams": Exam.objects.count(),
-        "scheduled_exams": ScheduledExam.objects.count(),
-        "sessions": SessionSchedule.objects.count(),
-        "today_sessions": SessionSchedule.objects.filter(date=today).count(),
-        "feedback_entries": StudentFeedback.objects.count(),
+        "students": students_count,
+        "colleges": colleges_count,
+        "active_colleges": active_colleges_count,
+        "courses": courses_count,
+        "sections": sections_count,
+        "trainers": trainers_count,
+        "domains": domains_count,
+        "subdomains": subdomains_count,
+        "exams": exams_count,
+        "scheduled_exams": scheduled_exams_count,
+        "sessions": sessions_count,
+        "today_sessions": today_sessions_count,
+        "feedback_entries": feedback_count,
     }
 
 @login_required
 @user_passes_test(is_admin)
 def admin_dashboard_page(request):
-    stats = _build_admin_dashboard_stats()
+    from admin_panel.tracker_service import build_admin_tracker_data
+
+    stats = _build_admin_dashboard_stats(request)
+    tracker = build_admin_tracker_data(
+        request.user,
+        period=request.GET.get('period', 'month'),
+        start_date=request.GET.get('start_date'),
+        end_date=request.GET.get('end_date'),
+        college_id=request.GET.get('college_id'),
+    )
 
     return render(request, 'admin_dashboard.html', {
         'stats': stats,
+        'tracker': tracker,
     })
 
 
@@ -214,9 +265,97 @@ def admin_dashboard_page(request):
 @require_GET
 def admin_dashboard_stats_api(request):
     return JsonResponse({
-        "stats": _build_admin_dashboard_stats(),
+        "stats": _build_admin_dashboard_stats(request),
         "updated_at": datetime.now().strftime("%H:%M:%S"),
     })
+
+
+@login_required
+@user_passes_test(is_admin)
+@require_GET
+def admin_dashboard_tracker_api(request):
+    from admin_panel.tracker_service import build_admin_tracker_data
+
+    tracker = build_admin_tracker_data(
+        request.user,
+        period=request.GET.get('period', 'month'),
+        start_date=request.GET.get('start_date'),
+        end_date=request.GET.get('end_date'),
+        college_id=request.GET.get('college_id'),
+    )
+    return JsonResponse({'status': 'success', 'tracker': tracker})
+
+
+@login_required
+@user_passes_test(is_admin)
+@require_GET
+def admin_dashboard_tracker_download(request):
+    from admin_panel.tracker_service import build_admin_tracker_data, build_admin_tracker_workbook
+
+    tracker = build_admin_tracker_data(
+        request.user,
+        period=request.GET.get('period', 'month'),
+        start_date=request.GET.get('start_date'),
+        end_date=request.GET.get('end_date'),
+        college_id=request.GET.get('college_id'),
+    )
+    xlsx_bytes = build_admin_tracker_workbook(tracker)
+    filename = f"LMS_Complete_Tracker_{tracker['period']}_{tracker['start_date']}_to_{tracker['end_date']}.xlsx"
+    resp = HttpResponse(
+        xlsx_bytes,
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    resp['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return resp
+
+
+@login_required
+@user_passes_test(is_admin)
+@require_POST
+def admin_dashboard_tracker_resend_verification(request):
+    """Allow admins to resend verification email to a pending student directly from the tracker."""
+    import json
+    from django.contrib.auth import get_user_model
+    from college.permissions import get_user_college
+    from users.utils import send_verification_email
+
+    try:
+        payload = json.loads(request.body or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({'status': 'error', 'message': 'Invalid request payload'}, status=400)
+
+    user_id = str(payload.get('user_id') or '').strip()
+    if not user_id:
+        return JsonResponse({'status': 'error', 'message': 'User ID is required'}, status=400)
+
+    target_user = get_user_model().objects.filter(id=user_id, role='student').first()
+    if not target_user:
+        return JsonResponse({'status': 'error', 'message': 'Student account not found'}, status=404)
+
+    if request.user.role in ('college_admin', 'faculty'):
+        user_col = get_user_college(request.user)
+        in_college = bool(
+            user_col and StudentProfile.objects.filter(user=target_user, college=user_col).exists()
+        )
+        if not in_college:
+            return JsonResponse({'status': 'error', 'message': 'Permission denied for this college'}, status=403)
+
+    if target_user.is_verified or target_user.is_active:
+        return JsonResponse(
+            {'status': 'error', 'message': 'This student account is already verified and active.'},
+            status=400,
+        )
+
+    sent = send_verification_email(request, target_user)
+    if sent:
+        return JsonResponse({
+            'status': 'success',
+            'message': f'Verification email re-sent to {target_user.email}.',
+        })
+    return JsonResponse({
+        'status': 'error',
+        'message': f'Failed to send verification email to {target_user.email}. Check SMTP settings.',
+    }, status=502)
 
 @login_required
 @user_passes_test(is_admin)
@@ -230,21 +369,25 @@ def admin_trainer_view_page(request):
 
 @login_required
 @user_passes_test(is_admin)
+@feature_required('enable_exams', 'Online Exams & Assessments')
 def admin_assessment_page(request):
     return render(request, 'admin_assessment.html')
 
 @login_required
 @user_passes_test(is_admin)
+@feature_required('enable_practice_tests', 'Practice Tests')
 def admin_question_bank_page(request):
     return render(request, 'admin_practice_test.html')
 
 @login_required
 @user_passes_test(is_admin)
+@feature_required('enable_materials', 'Course Materials & Modules')
 def admin_material_page(request):
     return render(request,'admin_material.html')
 
 @login_required
 @user_passes_test(is_admin)
+@feature_required('enable_trainer_sessions', 'Trainer Scheduling & Reports')
 def admin_trainer_page(request):
     return render(request, "admin_trainer.html")
 
@@ -255,6 +398,7 @@ def admin_student_performance_page(request):
 
 @login_required
 @user_passes_test(is_admin)
+@feature_required('enable_resumes', 'Resume Builder & Analyzer')
 def admin_student_resume_page(request):
     return render(request, 'admin_student_resume.html')
 
@@ -265,6 +409,7 @@ def admin_schedule_page(request):
 
 @login_required
 @user_passes_test(is_admin)
+@feature_required('enable_attendance', 'Attendance Tracking')
 def admin_attendance_page(request):
     return render(request, 'admin_attendance.html')
 
@@ -275,14 +420,16 @@ def admin_feedback_page(request):
 
 @login_required
 @user_passes_test(is_admin)
+@feature_required('enable_trainer_sessions', 'Trainer Scheduling & Reports')
 def admin_trainer_reports_page(request):
     return render(request, "admin_trainer_reports.html")
 
 
 @login_required
-@user_passes_test(is_admin)
 def college_html_page(request):
-    # change ordering to alphabetical for nicer UX; if you prefer newest first use '-created_at'
+    if request.user.role != 'admin':
+        messages.warning(request, "Managing multiple institutions is restricted to platform administrators.")
+        return redirect('college_admin_dashboard')
     colleges = College.objects.order_by('name')
     courses = Course.objects.order_by('name')
     sections = Section.objects.order_by('name')
@@ -295,16 +442,41 @@ def college_html_page(request):
 @login_required
 @user_passes_test(is_admin)
 def domain_module_page(request):
-    
-    return render (request,'domain_module.html' , {
-    'domains': Domain.objects.all(),
-    'subdomains': SubDomain.objects.select_related('domain'),
-    'modules': Module.objects.select_related('domain', 'subdomain')
-})
+    from college.permissions import get_user_college, get_user_feature_access
+    user_college = None
+    if request.user.role in ('college_admin', 'faculty'):
+        user_college = get_user_college(request.user)
+        feature_access = get_user_feature_access(request.user)
+        if not feature_access or not getattr(feature_access, 'enable_materials', True) or not getattr(feature_access, 'is_active', True) or getattr(feature_access, 'is_expired', False):
+            messages.error(request, "Domain & Module management access has not been granted to your institution.")
+            return redirect('college_admin_dashboard' if request.user.role == 'college_admin' else 'faculty_dashboard')
+
+    all_colleges = None
+    if request.user.role == 'admin':
+        all_colleges = College.objects.filter(is_active=True).order_by('name')
+
+    if user_college:
+        domains_qs = Domain.objects.filter(Q(college=user_college) | Q(college__isnull=True)).order_by('domain_name')
+        subdomains_qs = SubDomain.objects.filter(Q(college=user_college) | Q(college__isnull=True)).select_related('domain').order_by('subdomain_name')
+        modules_qs = Module.objects.filter(Q(college=user_college) | Q(college__isnull=True)).select_related('domain', 'subdomain').order_by('module_name')
+    else:
+        domains_qs = Domain.objects.all().order_by('domain_name')
+        subdomains_qs = SubDomain.objects.select_related('domain').order_by('subdomain_name')
+        modules_qs = Module.objects.select_related('domain', 'subdomain').order_by('module_name')
+
+    return render(request, 'domain_module.html', {
+        'domains': domains_qs,
+        'subdomains': subdomains_qs,
+        'modules': modules_qs,
+        'user_college': user_college,
+        'all_colleges': all_colleges,
+    })
 
 @login_required
 @user_passes_test(is_admin)
 def admin_registration(request):
+    if request.user.role == 'college_admin':
+        return redirect('college_admin_dashboard')
     student_form = StudentRegistrationForm()
     bulk_form    = BulkStudentUploadForm()
     trainer_form = TrainerRegistrationForm()
@@ -392,6 +564,98 @@ def admin_registration(request):
     })
 
 
+@login_required
+@user_passes_test(is_admin)
+def admin_download_student_template(request):
+    """Download a formatted .xlsx template matching BulkStudentUploadForm columns."""
+    from admin_panel.tracker_service import _auto_fit_columns
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Student Upload Template"
+
+    headers = [
+        "first_name",
+        "email",
+        "usn",
+        "college",
+        "course",
+        "section",
+        "semester",
+        "year",
+        "year_of_passing",
+        "gender",
+        "mobile_number",
+    ]
+    ws.append(headers)
+    table_header_row = ws.max_row
+
+    header_fill = PatternFill(start_color="008037", end_color="008037", fill_type="solid")
+    header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+    for col_idx in range(1, len(headers) + 1):
+        cell = ws.cell(row=1, column=col_idx)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[1].height = 24
+    ws.freeze_panes = "A2"
+
+    sample_college = College.objects.order_by("name").values_list("name", flat=True).first() or "Atom College"
+    sample_course = Course.objects.order_by("name").values_list("name", flat=True).first() or "B.TECH CSE"
+    sample_section = Section.objects.order_by("name").values_list("name", flat=True).first() or "A"
+
+    ws.append([
+        "John Doe",
+        "john.doe@example.com",
+        "1RV21CS001",
+        sample_college,
+        sample_course,
+        sample_section,
+        1,
+        1,
+        datetime.now().year,
+        "Male",
+        "9876543210",
+    ])
+    _auto_fit_columns(ws)
+
+    # Helpful reference sheet with valid Colleges, Courses, and Sections in the database
+    ref_ws = wb.create_sheet(title="Reference Values")
+    ref_headers = ["Colleges", "Courses", "Sections", "Gender Options"]
+    ref_ws.append(ref_headers)
+    for col_idx in range(1, len(ref_headers) + 1):
+        c = ref_ws.cell(row=1, column=col_idx)
+        c.fill = header_fill
+        c.font = header_font
+        c.alignment = Alignment(horizontal="center", vertical="center")
+    ref_ws.row_dimensions[1].height = 24
+
+    colleges_list = list(College.objects.order_by("name").values_list("name", flat=True))
+    courses_list = list(Course.objects.order_by("name").values_list("name", flat=True))
+    sections_list = list(Section.objects.order_by("name").values_list("name", flat=True))
+    genders_list = ["Male", "Female", "Other", "NA"]
+    max_len = max(len(colleges_list), len(courses_list), len(sections_list), len(genders_list), 1)
+    for idx in range(max_len):
+        ref_ws.append([
+            colleges_list[idx] if idx < len(colleges_list) else "",
+            courses_list[idx] if idx < len(courses_list) else "",
+            sections_list[idx] if idx < len(sections_list) else "",
+            genders_list[idx] if idx < len(genders_list) else "",
+        ])
+    _auto_fit_columns(ref_ws)
+
+    output = BytesIO()
+    wb.save(output)
+    output.seek(0)
+
+    response = HttpResponse(
+        output.getvalue(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = 'attachment; filename="admin_student_registration_template.xlsx"'
+    return response
+
+
 #---------- STUDENT_PERFORMANCE---------------#
 
 
@@ -402,11 +666,19 @@ def admin_perf_dropdowns(request):
     Returns colleges, courses, and year options.
     Optionally filter courses by ?college=<uuid> if the Course model supports it.
     """
-    college_qs = College.objects.all().order_by("name")
+    from college.permissions import get_user_college
+    user_col = get_user_college(request.user) if request.user.role in ('college_admin', 'faculty') else None
+    if user_col:
+        college_qs = College.objects.filter(pk=user_col.pk)
+    else:
+        college_qs = College.objects.all().order_by("name")
+
     colleges = [{"id": str(c.id), "name": c.name} for c in college_qs]
 
     course_qs = Course.objects.all().order_by("name")
     college_id = request.GET.get("college")
+    if not college_id and user_col and colleges:
+        college_id = colleges[0]['id']
 
     if college_id:
         course_qs = course_qs.filter(college_courses__college_id=college_id)
@@ -427,6 +699,11 @@ def admin_perf_tests(request):
     """
     ttype = request.GET.get("type")
     college_id = request.GET.get("college")
+    if request.user.role in ('college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+        if user_col:
+            college_id = str(user_col.id)
     course_raw = request.GET.get("course")
     year_raw = request.GET.get("year", "")
     semester_raw = request.GET.get("semester", "")
@@ -512,6 +789,11 @@ def admin_perf_results(request):
     """
     ttype = request.GET.get("type")
     college_id = request.GET.get("college")
+    if request.user.role in ('college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+        if user_col:
+            college_id = str(user_col.id)
     course_raw = request.GET.get("course", "")
     year_raw = request.GET.get("year", "")
     semester_raw = request.GET.get("semester", "")
@@ -530,9 +812,16 @@ def admin_perf_results(request):
     section_raw = request.GET.get("section", "")
     section_names = [s.strip() for s in section_raw.split(",") if s.strip()]
 
+    from admin_panel.performance_compare import (
+        get_scheduled_unattempted_students,
+        unattempted_status_for_student,
+    )
+
     results_payload = []
     pass_count = 0
     fail_count = 0
+    not_taken_count = 0
+    not_registered_count = 0
     marks_list = []
     domain_scores = defaultdict(list)
 
@@ -545,8 +834,8 @@ def admin_perf_results(request):
             sched = sched.filter(semester__in=semester_ids)
         sched = sched.values_list("practice_test_id", flat=True)
 
-        if test_id:
-            sched = sched.filter(id=test_id) if isinstance(sched, list) else [test_id]
+        if test_id and test_id.strip() and test_id.strip() not in ("all", "undefined", "null"):
+            sched = [t.strip() for t in test_id.split(",") if t.strip()]
 
         test_ids = list(set(sched))
         if not test_ids:
@@ -565,7 +854,27 @@ def admin_perf_results(request):
         if semester_ids:
             qs = qs.filter(student__semester__in=semester_ids)
         if section_names:
-            qs = qs.filter(student__section__name__in=section_names)
+            include_none = any(s.lower() in ("none", "n/a", "null", "unassigned", "no section") for s in section_names)
+            named_sections = [s for s in section_names if s.lower() not in ("none", "n/a", "null", "unassigned", "no section")]
+            from college.models import Section
+            all_college_sections = set(Section.objects.filter(
+                college_course_sections__college_course__college_id=college_id,
+                college_course_sections__college_course__course_id__in=course_ids
+            ).values_list("name", flat=True))
+            is_all_sections = all_college_sections and set(named_sections).issuperset(all_college_sections)
+            if is_all_sections or include_none:
+                qs = qs.filter(Q(student__section__name__in=named_sections) | Q(student__section__isnull=True))
+            elif named_sections:
+                courses_without_sections = Course.objects.filter(
+                    id__in=course_ids
+                ).exclude(
+                    college_courses__college_course_sections__isnull=False,
+                    college_courses__college_id=college_id
+                ).values_list("id", flat=True)
+                qs = qs.filter(
+                    Q(student__section__name__in=named_sections) | 
+                    Q(student__course_id__in=courses_without_sections, student__section__isnull=True)
+                )
             
         qs = (
             qs
@@ -616,6 +925,7 @@ def admin_perf_results(request):
 
             results_payload.append({
                 "result_id": r.id,
+                "taken": True,
                 "student_id": r.student_id,
                 "usn": getattr(r.student, "usn", "") or "N/A",
                 "student_name": _student_name(r.student),
@@ -639,6 +949,58 @@ def admin_perf_results(request):
                 "submitted_at": localtime(r.submitted_at).strftime("%Y-%m-%d %H:%M"),
             })
 
+        attempted_prac_by_tid = defaultdict(set)
+        for r in qs:
+            if r.student_id:
+                attempted_prac_by_tid[r.practice_test_id].add(r.student_id)
+        for tid in test_ids:
+            test = tmap.get(tid) or PracticeTest.objects.filter(id=tid).first()
+            if not test:
+                continue
+            q_cnt = int(practice_question_count.get(test.id, 0) or 0)
+            unattempted_stus = get_scheduled_unattempted_students(
+                "practice",
+                test.id,
+                attempted_prac_by_tid.get(test.id, set()),
+                college_id=college_id,
+                course_ids=course_ids,
+                year_ids=year_ids,
+                semester_ids=semester_ids,
+                section_names=section_names,
+            )
+            for st in unattempted_stus:
+                unatt_status = unattempted_status_for_student(st)
+                if unatt_status == "Not Registered":
+                    not_registered_count += 1
+                else:
+                    not_taken_count += 1
+                results_payload.append({
+                    "result_id": None,
+                    "taken": False,
+                    "registered": unatt_status == "Not Taken",
+                    "student_id": str(st.id),
+                    "usn": st.usn or "N/A",
+                    "student_name": _student_name(st),
+                    "college": st.college.name if st.college else "",
+                    "course": st.course.name if st.course else "",
+                    "title": test.title,
+                    "marks_obtained": "-",
+                    "total_marks": test.max_marks,
+                    "percentage": None,
+                    "status": unatt_status,
+                    "attempted": "-",
+                    "correct": "-",
+                    "wrong": "-",
+                    "unattempted": q_cnt,
+                    "tab_switch_count": "-",
+                    "time_spent_each_question": "-",
+                    "submission_mode": unatt_status,
+                    "topic_analysis": "-",
+                    "topic_list": [],
+                    "time_taken": "-",
+                    "submitted_at": "-",
+                })
+
     elif ttype == "exam":
         sched = ScheduledExam.objects.filter(
             college_id=college_id, course_id__in=course_ids, year__in=year_ids
@@ -647,8 +1009,8 @@ def admin_perf_results(request):
             sched = sched.filter(semester__in=semester_ids)
         sched = sched.values_list("exam_id", flat=True)
 
-        if test_id:
-            sched = sched.filter(id=test_id) if isinstance(sched, list) else [test_id]
+        if test_id and test_id.strip() and test_id.strip() not in ("all", "undefined", "null"):
+            sched = [t.strip() for t in test_id.split(",") if t.strip()]
 
         test_ids = list(set(sched))
         if not test_ids:
@@ -666,7 +1028,27 @@ def admin_perf_results(request):
         if semester_ids:
             qs = qs.filter(student__semester__in=semester_ids)
         if section_names:
-            qs = qs.filter(student__section__name__in=section_names)
+            include_none = any(s.lower() in ("none", "n/a", "null", "unassigned", "no section") for s in section_names)
+            named_sections = [s for s in section_names if s.lower() not in ("none", "n/a", "null", "unassigned", "no section")]
+            from college.models import Section
+            all_college_sections = set(Section.objects.filter(
+                college_course_sections__college_course__college_id=college_id,
+                college_course_sections__college_course__course_id__in=course_ids
+            ).values_list("name", flat=True))
+            is_all_sections = all_college_sections and set(named_sections).issuperset(all_college_sections)
+            if is_all_sections or include_none:
+                qs = qs.filter(Q(student__section__name__in=named_sections) | Q(student__section__isnull=True))
+            elif named_sections:
+                courses_without_sections = Course.objects.filter(
+                    id__in=course_ids
+                ).exclude(
+                    college_courses__college_course_sections__isnull=False,
+                    college_courses__college_id=college_id
+                ).values_list("id", flat=True)
+                qs = qs.filter(
+                    Q(student__section__name__in=named_sections) | 
+                    Q(student__course_id__in=courses_without_sections, student__section__isnull=True)
+                )
             
         qs = (
             qs
@@ -723,6 +1105,7 @@ def admin_perf_results(request):
 
             results_payload.append({
                 "result_id": r.id,
+                "taken": True,
                 "student_id": r.student_id,
                 "usn": getattr(r.student, "usn", "") or "N/A",
                 "student_name": _student_name(r.student),
@@ -751,6 +1134,63 @@ def admin_perf_results(request):
                 "ip_address": getattr(r, "ip_address", "") or "-",
             })
 
+        attempted_exam_by_eid = defaultdict(set)
+        for r in qs:
+            if r.student_id:
+                attempted_exam_by_eid[r.exam_id].add(r.student_id)
+        for tid in test_ids:
+            test = tmap.get(tid) or Exam.objects.filter(id=tid).first()
+            if not test:
+                continue
+            q_cnt = len(question_meta_by_exam.get(test.id, {}))
+            unattempted_stus = get_scheduled_unattempted_students(
+                "exam",
+                test.id,
+                attempted_exam_by_eid.get(test.id, set()),
+                college_id=college_id,
+                course_ids=course_ids,
+                year_ids=year_ids,
+                semester_ids=semester_ids,
+                section_names=section_names,
+            )
+            for st in unattempted_stus:
+                unatt_status = unattempted_status_for_student(st)
+                if unatt_status == "Not Registered":
+                    not_registered_count += 1
+                else:
+                    not_taken_count += 1
+                results_payload.append({
+                    "result_id": None,
+                    "taken": False,
+                    "registered": unatt_status == "Not Taken",
+                    "student_id": str(st.id),
+                    "usn": st.usn or "N/A",
+                    "student_name": _student_name(st),
+                    "college": st.college.name if st.college else "",
+                    "course": st.course.name if st.course else "",
+                    "title": test.title,
+                    "marks_obtained": "-",
+                    "total_marks": test.max_marks,
+                    "percentage": None,
+                    "status": unatt_status,
+                    "attempted": "-",
+                    "correct": "-",
+                    "wrong": "-",
+                    "unattempted": q_cnt,
+                    "tab_switch_count": "-",
+                    "time_spent_each_question": "-",
+                    "submission_mode": unatt_status,
+                    "topic_analysis": "-",
+                    "topic_list": [],
+                    "time_taken": "-",
+                    "submitted_at": "-",
+                    "device_info": "-",
+                    "device_type": "-",
+                    "os_name": "-",
+                    "browser_name": "-",
+                    "ip_address": "-",
+                })
+
     elif ttype == "pre_assessment":
         # 1. Translate college and course UUID/IDs to text values for guest match
         college_name = College.objects.filter(id=college_id).values_list("name", flat=True).first() or ""
@@ -769,8 +1209,10 @@ def admin_perf_results(request):
 
         qs = ExamResult.objects.filter(pre_assessment__isnull=False)
 
-        if test_id:
-            qs = qs.filter(pre_assessment_id=test_id)
+        if test_id and test_id.strip() and test_id.strip() not in ("all", "undefined", "null"):
+            pre_ids = [t.strip() for t in test_id.split(",") if t.strip()]
+            if pre_ids:
+                qs = qs.filter(pre_assessment_id__in=pre_ids)
 
         if college_name:
             qs = qs.filter(candidate_college=college_name)
@@ -890,10 +1332,11 @@ def admin_perf_results(request):
         key=lambda item: (-len(item[1]), item[0].lower())
     )
 
-    # Chart.js payload
+    # Chart.js payload (only attempted submissions)
+    attempted_rows_for_chart = [r for r in results_payload if r.get("taken", True) and r.get("percentage") is not None]
     chart = {
-        "labels": [f"{r['student_name']}" for r in results_payload],
-        "values": [r["percentage"] for r in results_payload],
+        "labels": [f"{r['student_name']}" for r in attempted_rows_for_chart],
+        "values": [r["percentage"] for r in attempted_rows_for_chart],
         "topic_labels": [topic for topic, _students in topic_items],
         "topic_values": [len(students) for _topic, students in topic_items],
         "topic_students": {
@@ -983,6 +1426,8 @@ def admin_perf_results(request):
     summary = {
         "pass": pass_count,
         "fail": fail_count,
+        "not_taken": not_taken_count,
+        "not_registered": not_registered_count,
         "avg": avg,
         "best": best,
         "worst": worst,
@@ -1008,8 +1453,70 @@ def admin_perf_results(request):
     return JsonResponse({"results": results_payload, "summary": summary, "chart": chart, "domains": domains_payload})
 
 
+@login_required
+@user_passes_test(is_admin)
+@require_GET
+def admin_perf_compare(request):
+    """Compare multiple exams / practice tests / one-time assessments side-by-side and per student."""
+    from admin_panel.performance_compare import build_exam_comparison_data, parse_compare_items
+
+    items = parse_compare_items(request.GET.get("items", ""))
+    if not items:
+        return JsonResponse(
+            {"status": "error", "message": "Select at least 1 exam to compare."},
+            status=400,
+        )
+
+    data = build_exam_comparison_data(
+        request.user,
+        items=items,
+        college_id=request.GET.get("college") or None,
+        course_raw=request.GET.get("course", ""),
+        year_raw=request.GET.get("year", ""),
+        semester_raw=request.GET.get("semester", ""),
+        section_raw=request.GET.get("section", ""),
+    )
+    return JsonResponse({"status": "success", **data})
+
+
+@login_required
+@user_passes_test(is_admin)
+@require_GET
+def admin_perf_compare_download(request):
+    """Download styled multi-sheet Excel comparison workbook for selected exams."""
+    from admin_panel.performance_compare import (
+        build_exam_comparison_data,
+        build_exam_comparison_workbook,
+        parse_compare_items,
+    )
+
+    items = parse_compare_items(request.GET.get("items", ""))
+    if not items:
+        return JsonResponse(
+            {"status": "error", "message": "Select at least 1 exam to export comparison."},
+            status=400,
+        )
+
+    data = build_exam_comparison_data(
+        request.user,
+        items=items,
+        college_id=request.GET.get("college") or None,
+        course_raw=request.GET.get("course", ""),
+        year_raw=request.GET.get("year", ""),
+        semester_raw=request.GET.get("semester", ""),
+        section_raw=request.GET.get("section", ""),
+    )
+    xlsx_bytes = build_exam_comparison_workbook(data)
+    resp = HttpResponse(
+        xlsx_bytes,
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    resp["Content-Disposition"] = 'attachment; filename="Multi_Exam_Comparison_Analysis.xlsx"'
+    return resp
+
+
 def is_admin_or_tpo(user):
-    return user.is_authenticated and user.role in ('admin', 'tpo')
+    return user.is_authenticated and user.role in ('admin', 'college_admin', 'tpo', 'faculty')
 
 
 def _parse_code_answer(ans_str):
@@ -1233,7 +1740,295 @@ def admin_perf_result_detail(request):
         return JsonResponse({"error": "Missing parameters"}, status=400)
 
     try:
+<<<<<<< Updated upstream
         response_data = _build_perf_result_detail_data(ttype, result_id)
+=======
+        if ttype in ("exam", "pre_assessment"):
+            result = get_object_or_404(ExamResult.objects.select_related("student", "exam", "pre_assessment", "pre_assessment__exam"), id=result_id)
+            if request.user.role in ('college_admin', 'faculty'):
+                from college.permissions import get_user_college
+                user_col = get_user_college(request.user)
+                if user_col and result.student and result.student.college_id != user_col.id:
+                    return JsonResponse({"error": "Unauthorized access"}, status=403)
+            exam_obj = result.exam or (result.pre_assessment.exam if result.pre_assessment else None)
+            test_title = result.exam_title or (exam_obj.title if exam_obj else "N/A")
+            passing_marks = float(exam_obj.passing_marks) if (exam_obj and exam_obj.passing_marks) else 0.0
+            
+            # Fetch exam questions to map the text
+            exam_questions = list(ExamQuestion.objects.filter(exam=exam_obj)) if exam_obj else []
+            question_map = {str(q.id): q for q in exam_questions}
+            
+            breakdown_map = {}
+            for item in (result.question_wise_breakdown or []):
+                if isinstance(item, dict):
+                    q_id = str(item.get("question_id") or "")
+                    if q_id:
+                        breakdown_map[q_id] = item
+
+            breakdown_data = []
+            seen_ids = set()
+
+            # Iterate through exam_questions in natural exam order
+            for q in exam_questions:
+                q_id = str(q.id)
+                seen_ids.add(q_id)
+                item = breakdown_map.get(q_id)
+
+                if item is not None:
+                    ans_str = item.get("student_answer") or item.get("answer") or ""
+                    parsed_code = None
+                    if ans_str:
+                        try:
+                            import json
+                            parsed = json.loads(ans_str)
+                            if isinstance(parsed, dict) and "code" in parsed:
+                                parsed_code = {
+                                    "code": parsed.get("code", ""),
+                                    "language": parsed.get("language", "python")
+                                }
+                        except Exception:
+                            pass
+
+                    breakdown_data.append({
+                        "question_id": q_id,
+                        "question_text": q.question_text if q else "Question text not available",
+                        "type": item.get("type") or (q.type if q else "N/A"),
+                        "student_answer": ans_str,
+                        "parsed_code": parsed_code,
+                        "correct_answer": item.get("correct_answer") or (q.correct_answer if q else "N/A"),
+                        "correct": item.get("correct", False),
+                        "marks_awarded": item.get("marks_awarded", 0),
+                        "verdict": item.get("verdict") or ("Accepted" if item.get("correct") else "Wrong Answer"),
+                        "passed": item.get("passed", 0),
+                        "total": item.get("total", 0),
+                        "test_results": item.get("test_results") or [],
+                    })
+                else:
+                    # Fallback for historical results where only some questions were captured in breakdown JSON
+                    breakdown_data.append({
+                        "question_id": q_id,
+                        "question_text": q.question_text,
+                        "type": q.type,
+                        "student_answer": "— (Recorded in final score)" if (result.attempted_questions or 0) > 0 else "— (Unanswered)",
+                        "parsed_code": None,
+                        "correct_answer": q.correct_answer if q.type in ["MCQ", "TF"] else "—",
+                        "correct": False,
+                        "marks_awarded": 0,
+                        "verdict": "Completed",
+                        "passed": 0,
+                        "total": 0,
+                        "test_results": [],
+                    })
+
+            # Append any leftover breakdown items (e.g. dynamic questions)
+            for item in (result.question_wise_breakdown or []):
+                if isinstance(item, dict):
+                    q_id = str(item.get("question_id") or "")
+                    if q_id and q_id not in seen_ids:
+                        q_obj = question_map.get(q_id)
+                        ans_str = item.get("student_answer") or item.get("answer") or ""
+                        parsed_code = None
+                        if ans_str:
+                            try:
+                                import json
+                                parsed = json.loads(ans_str)
+                                if isinstance(parsed, dict) and "code" in parsed:
+                                    parsed_code = {
+                                        "code": parsed.get("code", ""),
+                                        "language": parsed.get("language", "python")
+                                    }
+                            except Exception:
+                                pass
+
+                        breakdown_data.append({
+                            "question_id": q_id,
+                            "question_text": q_obj.question_text if q_obj else "Question text not available",
+                            "type": item.get("type") or (q_obj.type if q_obj else "N/A"),
+                            "student_answer": ans_str,
+                            "parsed_code": parsed_code,
+                            "correct_answer": item.get("correct_answer") or (q_obj.correct_answer if q_obj else "N/A"),
+                            "correct": item.get("correct", False),
+                            "marks_awarded": item.get("marks_awarded", 0),
+                            "verdict": item.get("verdict") or ("Accepted" if item.get("correct") else "Wrong Answer"),
+                            "passed": item.get("passed", 0),
+                            "total": item.get("total", 0),
+                            "test_results": item.get("test_results") or [],
+                        })
+
+        elif ttype == "practice":
+            result = get_object_or_404(PracticeResult.objects.select_related("student", "practice_test"), id=result_id)
+            if request.user.role in ('college_admin', 'faculty'):
+                from college.permissions import get_user_college
+                user_col = get_user_college(request.user)
+                if user_col and result.student and result.student.college_id != user_col.id:
+                    return JsonResponse({"error": "Unauthorized access"}, status=403)
+            test_title = result.practice_title or (result.practice_test.title if result.practice_test else "N/A")
+            passing_marks = float(result.practice_test.passing_marks) if (result.practice_test and result.practice_test.passing_marks) else 0.0
+            
+            # Fetch practice questions
+            practice_questions = list(PracticeQuestion.objects.filter(practice_test=result.practice_test)) if result.practice_test else []
+            question_map = {str(q.id): q for q in practice_questions}
+            
+            breakdown_map = {}
+            for item in (result.question_wise_breakdown or []):
+                if isinstance(item, dict):
+                    q_id = str(item.get("question_id") or "")
+                    if q_id:
+                        breakdown_map[q_id] = item
+
+            breakdown_data = []
+            seen_ids = set()
+
+            for q in practice_questions:
+                q_id = str(q.id)
+                seen_ids.add(q_id)
+                item = breakdown_map.get(q_id)
+
+                if item is not None:
+                    ans_str = item.get("student_answer") or item.get("answer") or ""
+                    parsed_code = None
+                    if ans_str:
+                        try:
+                            import json
+                            parsed = json.loads(ans_str)
+                            if isinstance(parsed, dict) and "code" in parsed:
+                                parsed_code = {
+                                    "code": parsed.get("code", ""),
+                                    "language": parsed.get("language", "python")
+                                }
+                        except Exception:
+                            pass
+
+                    breakdown_data.append({
+                        "question_id": q_id,
+                        "question_text": q.question_text if q else "Question text not available",
+                        "type": item.get("type") or (q.type if q else "N/A"),
+                        "student_answer": ans_str,
+                        "parsed_code": parsed_code,
+                        "correct_answer": item.get("correct_answer") or (q.correct_answer if q else "N/A"),
+                        "correct": item.get("correct", False),
+                        "marks_awarded": item.get("marks_awarded", 0),
+                        "verdict": item.get("verdict") or ("Accepted" if item.get("correct") else "Wrong Answer"),
+                        "passed": item.get("passed", 0),
+                        "total": item.get("total", 0),
+                    })
+                else:
+                    breakdown_data.append({
+                        "question_id": q_id,
+                        "question_text": q.question_text,
+                        "type": q.type,
+                        "student_answer": "— (Unanswered)",
+                        "parsed_code": None,
+                        "correct_answer": q.correct_answer if q.type in ["MCQ", "TF"] else "—",
+                        "correct": False,
+                        "marks_awarded": 0,
+                        "verdict": "Completed",
+                        "passed": 0,
+                        "total": 0,
+                    })
+
+            for item in (result.question_wise_breakdown or []):
+                if isinstance(item, dict):
+                    q_id = str(item.get("question_id") or "")
+                    if q_id and q_id not in seen_ids:
+                        q_obj = question_map.get(q_id)
+                        ans_str = item.get("student_answer") or item.get("answer") or ""
+                        parsed_code = None
+                        if ans_str:
+                            try:
+                                import json
+                                parsed = json.loads(ans_str)
+                                if isinstance(parsed, dict) and "code" in parsed:
+                                    parsed_code = {
+                                        "code": parsed.get("code", ""),
+                                        "language": parsed.get("language", "python")
+                                    }
+                            except Exception:
+                                pass
+
+                        breakdown_data.append({
+                            "question_id": q_id,
+                            "question_text": q_obj.question_text if q_obj else "Question text not available",
+                            "type": item.get("type") or (q_obj.type if q_obj else "N/A"),
+                            "student_answer": ans_str,
+                            "parsed_code": parsed_code,
+                            "correct_answer": item.get("correct_answer") or (q_obj.correct_answer if q_obj else "N/A"),
+                            "correct": item.get("correct", False),
+                            "marks_awarded": item.get("marks_awarded", 0),
+                            "verdict": item.get("verdict") or ("Accepted" if item.get("correct") else "Wrong Answer"),
+                            "passed": item.get("passed", 0),
+                            "total": item.get("total", 0),
+                        })
+        else:
+            return JsonResponse({"error": "Invalid test type"}, status=400)
+
+        # Basic student details
+        student = result.student
+        if student:
+            student_data = {
+                "name": _student_name(student),
+                "usn": student.usn or "N/A",
+                "email": student.user.email if (student.user and student.user.email) else "N/A",
+                "phone": getattr(student, "phone", "N/A") or "N/A",
+                "college": student.college.name if student.college else "N/A",
+                "course": student.course.name if student.course else "N/A",
+                "semester": student.semester,
+                "year": student.year,
+                "section": student.section.name if student.section else "N/A",
+                "custom_data": {},
+            }
+        else:
+            student_data = {
+                "name": getattr(result, "candidate_name", "N/A") or "N/A",
+                "usn": getattr(result, "candidate_usn", "N/A") or "N/A",
+                "email": getattr(result, "candidate_email", "N/A") or "N/A",
+                "phone": getattr(result, "candidate_phone", "N/A") or "N/A",
+                "college": getattr(result, "candidate_college", "N/A") or "N/A",
+                "course": getattr(result, "candidate_course", "N/A") or "N/A",
+                "semester": getattr(result, "candidate_sem", "N/A") or "N/A",
+                "year": getattr(result, "candidate_year", "N/A") or "N/A",
+                "section": "N/A",
+                "custom_data": getattr(result, "candidate_custom_data", {}) or {},
+            }
+
+        # Format time taken
+        time_taken_str = "N/A"
+        if result.time_taken:
+            total_seconds = int(result.time_taken.total_seconds())
+            mins = total_seconds // 60
+            secs = total_seconds % 60
+            time_taken_str = f"{mins}m {secs}s"
+
+        response_data = {
+            "student_id": str(student.id) if student else None,
+            "student": student_data,
+            "test_title": test_title,
+            "test_type": ttype.upper(),
+            "total_marks": result.total_marks,
+            "marks_obtained": result.marks_obtained,
+            "passing_marks": passing_marks,
+            "percentage": round((result.marks_obtained / result.total_marks * 100.0) if result.total_marks else 0.0, 2),
+            "status": "Pass" if result.marks_obtained >= passing_marks else "Fail",
+            "attempted_questions": result.attempted_questions,
+            "correct_answers": result.correct_answers,
+            "wrong_answers": result.wrong_answers,
+            "time_taken": time_taken_str,
+            "submitted_at": localtime(result.submitted_at).strftime("%Y-%m-%d %I:%M %p"),
+            "question_wise_breakdown": breakdown_data,
+        }
+
+        if ttype in ("exam", "pre_assessment"):
+            response_data.update({
+                "tab_switch_count": getattr(result, "tab_switch_count", 0),
+                "submission_mode": _submission_mode_for_exam(result),
+                "device_info": getattr(result, "device_info", "") or "-",
+                "device_type": getattr(result, "device_type", "") or "-",
+                "os_name": getattr(result, "os_name", "") or "-",
+                "browser_name": getattr(result, "browser_name", "") or "-",
+                "ip_address": getattr(result, "ip_address", "") or "-",
+            })
+
+>>>>>>> Stashed changes
         return JsonResponse(response_data)
     except ValueError as e:
         return JsonResponse({"error": str(e)}, status=400)
@@ -1383,6 +2178,80 @@ def admin_perf_download_zip(request):
 
 @login_required
 @user_passes_test(is_admin)
+def admin_perf_selected_students_download(request):
+    """Download an Excel performance report for one or more selected students from Admin Performance."""
+    from admin_panel.performance_compare import (
+        build_selected_students_workbook,
+        parse_selected_student_uuids,
+    )
+    from college.permissions import get_user_college
+
+    if request.method not in ("GET", "POST"):
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+
+    student_ids = parse_selected_student_uuids(request)
+    if not student_ids:
+        return JsonResponse({"error": "Please select at least one student to download a report."}, status=400)
+
+    students_qs = (
+        StudentProfile.objects
+        .filter(id__in=student_ids, is_current=True)
+        .select_related("user", "college", "course", "section")
+        .order_by("user__first_name", "usn")
+    )
+
+    scope_label = "All Colleges"
+    if request.user.role in ("college_admin", "faculty"):
+        user_col = get_user_college(request.user)
+        if user_col:
+            students_qs = students_qs.filter(college=user_col)
+            scope_label = user_col.name
+
+    params = request.POST if request.method == "POST" else request.GET
+    college_filter = (params.get("college") or "").strip()
+    if college_filter and scope_label == "All Colleges":
+        col_name = College.objects.filter(id=college_filter).values_list("name", flat=True).first()
+        if col_name:
+            students_qs = students_qs.filter(college_id=college_filter)
+            scope_label = col_name
+
+    students = list(students_qs)
+    if not students:
+        return JsonResponse({"error": "No matching students found for your selection."}, status=404)
+
+    test_type = (params.get("type") or "").strip().lower()
+    raw_test = (params.get("test") or "").strip()
+    selected_exam = ""
+    selected_practice = ""
+    include_exams = True
+    include_practice = True
+    if test_type == "exam":
+        include_practice = False
+        selected_exam = raw_test.split(",")[0].strip() if raw_test and "," not in raw_test else ""
+    elif test_type == "practice":
+        include_exams = False
+        selected_practice = raw_test.split(",")[0].strip() if raw_test and "," not in raw_test else ""
+    elif test_type == "pre_assessment":
+        include_practice = False
+
+    xlsx_bytes, filename = build_selected_students_workbook(
+        students,
+        scope_label=scope_label,
+        selected_exam=selected_exam,
+        selected_practice=selected_practice,
+        include_exams=include_exams,
+        include_practice=include_practice,
+    )
+    resp = HttpResponse(
+        xlsx_bytes,
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    resp["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return resp
+
+
+@login_required
+@user_passes_test(is_admin)
 def admin_perf_download(request):
     """
     Download Excel report for student performance with enriched monitoring columns and custom collected student data.
@@ -1449,6 +2318,8 @@ def admin_perf_download(request):
         ["Total Students", len(results)],
         ["Passed", summary.get("pass", 0)],
         ["Failed", summary.get("fail", 0)],
+        ["Not Taken", summary.get("not_taken", 0)],
+        ["Not Registered", summary.get("not_registered", 0)],
         ["Average (%)", summary.get("avg", 0)],
         ["Best (%)", summary.get("best", 0)],
         ["Lowest (%)", summary.get("worst", 0)],
@@ -1491,6 +2362,7 @@ def admin_perf_download(request):
         "Time Taken", "Submitted At", "Device / OS", "Browser", "IP Address"
     ])
     ws.append(headers)
+    table_header_row = ws.max_row
 
     header_font = Font(bold=True, color="FFFFFF", size=11)
     header_fill = PatternFill(start_color="008037", end_color="008037", fill_type="solid")
@@ -1527,8 +2399,10 @@ def admin_perf_download(request):
             else:
                 usn = "N/A"
 
-        attempted = int(r.get("attempted", 0) or 0)
-        unattempted = int(r.get("unattempted", 0) or 0)
+        raw_att = r.get("attempted", 0)
+        raw_unatt = r.get("unattempted", 0)
+        attempted = int(raw_att) if isinstance(raw_att, (int, float)) or str(raw_att).isdigit() else (raw_att or "-")
+        unattempted = int(raw_unatt) if isinstance(raw_unatt, (int, float)) or str(raw_unatt).isdigit() else (raw_unatt or "-")
 
         row = [
             usn,
@@ -1548,7 +2422,7 @@ def admin_perf_download(request):
         row.extend([
             r["marks_obtained"],
             r["total_marks"],
-            r["percentage"],
+            r["percentage"] if r["percentage"] is not None else "-",
             r["status"],
             attempted,
             r["correct"],
@@ -1578,7 +2452,7 @@ def admin_perf_download(request):
         ws.column_dimensions[get_column_letter(i)].width = min(max(max_length + 3, 12), 40)
 
     # ---------- ALIGNMENT ----------
-    for row in ws.iter_rows(min_row=ws.min_row + 12, max_row=ws.max_row):
+    for row in ws.iter_rows(min_row=table_header_row + 1, max_row=ws.max_row):
         for cell in row:
             cell.alignment = Alignment(vertical="center", horizontal="center")
             cell.border = thin_border
@@ -1593,16 +2467,17 @@ def admin_perf_download(request):
 
     # ---------- CHARTS SHEET ----------
     if results:
+        chart_results = [r for r in results if r.get("taken", True) and r.get("percentage") is not None]
         chart_ws = wb.create_sheet("Charts")
         chart_ws.append(["Student", "Percentage"])
-        for r in results:
+        for r in chart_results:
             chart_ws.append([r["student_name"], r["percentage"]])
 
         # Bar Chart - Student vs Percentage
         bar = BarChart()
         bar.title = "Student Performance (%)"
-        data = Reference(chart_ws, min_col=2, min_row=1, max_row=len(results) + 1)
-        cats = Reference(chart_ws, min_col=1, min_row=2, max_row=len(results) + 1)
+        data = Reference(chart_ws, min_col=2, min_row=1, max_row=max(len(chart_results), 1) + 1)
+        cats = Reference(chart_ws, min_col=1, min_row=2, max_row=max(len(chart_results), 1) + 1)
         bar.add_data(data, titles_from_data=True)
         bar.set_categories(cats)
         bar.y_axis.title = "Percentage"
@@ -1638,16 +2513,24 @@ def admin_perf_download(request):
 @user_passes_test(is_admin)
 def admin_student_resume_api(request):
     filters = {}
-    colleges = request.GET.getlist('college') or request.GET.get('college')
-    if colleges:
-        college_ids = []
-        if isinstance(colleges, list):
-            for val in colleges:
-                college_ids.extend([v.strip() for v in val.split(',') if v.strip()])
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            filters['college_id'] = user_college.id
         else:
-            college_ids = [v.strip() for v in colleges.split(',') if v.strip()]
-        if college_ids:
-            filters['college_id__in'] = college_ids
+            return JsonResponse([], safe=False)
+    else:
+        colleges = request.GET.getlist('college') or request.GET.get('college')
+        if colleges:
+            college_ids = []
+            if isinstance(colleges, list):
+                for val in colleges:
+                    college_ids.extend([v.strip() for v in val.split(',') if v.strip()])
+            else:
+                college_ids = [v.strip() for v in colleges.split(',') if v.strip()]
+            if college_ids:
+                filters['college_id__in'] = college_ids
 
     courses = request.GET.getlist('course') or request.GET.get('course')
     if courses:
@@ -1740,6 +2623,11 @@ def admin_student_resume_api(request):
 @login_required
 @user_passes_test(is_admin)
 def admin_college_list_api(request):
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            return JsonResponse([{'id': str(user_college.id), 'name': user_college.name}], safe=False)
     colleges = College.objects.order_by('name').values('id', 'name')
     return JsonResponse(list(colleges), safe=False)
 
@@ -1747,6 +2635,12 @@ def admin_college_list_api(request):
 @login_required
 @user_passes_test(is_admin)
 def admin_course_list_api(request):
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            courses = Course.objects.filter(college_courses__college=user_college).order_by('name').values('id', 'name')
+            return JsonResponse(list(courses), safe=False)
     courses = Course.objects.order_by('name').values('id', 'name')
     return JsonResponse(list(courses), safe=False)
 
@@ -1754,16 +2648,22 @@ def admin_course_list_api(request):
 @login_required
 @user_passes_test(is_admin)
 def admin_student_resume_filters_api(request):
+    qs = StudentProfile.objects.all()
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            qs = qs.filter(college=user_college)
+        else:
+            qs = qs.none()
     semesters = (
-        StudentProfile.objects
-        .filter(semester__isnull=False)
+        qs.filter(semester__isnull=False)
         .values_list('semester', flat=True)
         .distinct()
         .order_by('semester')
     )
     years = (
-        StudentProfile.objects
-        .filter(year__isnull=False)
+        qs.filter(year__isnull=False)
         .values_list('year', flat=True)
         .distinct()
         .order_by('year')
@@ -1783,16 +2683,24 @@ def admin_student_resume_download_zip(request):
     from django.http import HttpResponse
 
     filters = {}
-    colleges = request.GET.getlist('college') or request.GET.get('college')
-    if colleges:
-        college_ids = []
-        if isinstance(colleges, list):
-            for val in colleges:
-                college_ids.extend([v.strip() for v in val.split(',') if v.strip()])
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            filters['college_id'] = user_college.id
         else:
-            college_ids = [v.strip() for v in colleges.split(',') if v.strip()]
-        if college_ids:
-            filters['college_id__in'] = college_ids
+            return HttpResponse("Unauthorized", status=403)
+    else:
+        colleges = request.GET.getlist('college') or request.GET.get('college')
+        if colleges:
+            college_ids = []
+            if isinstance(colleges, list):
+                for val in colleges:
+                    college_ids.extend([v.strip() for v in val.split(',') if v.strip()])
+            else:
+                college_ids = [v.strip() for v in colleges.split(',') if v.strip()]
+            if college_ids:
+                filters['college_id__in'] = college_ids
 
     courses = request.GET.getlist('course') or request.GET.get('course')
     if courses:
@@ -1879,6 +2787,75 @@ def admin_student_resume_download_zip(request):
 
 ############################## ADMIN TRAINER VIEWS ##############################
 
+def _collect_staff_auth_meta(user_ids):
+    """Gather verification email, password setup, and login telemetry per user."""
+    from users.models import UserActivityLog
+
+    info_map = defaultdict(lambda: {
+        "email_sent_at": None,
+        "email_status": None,
+        "password_set_at": None,
+        "login_count": 0,
+    })
+    if not user_ids:
+        return info_map
+
+    logs = (
+        UserActivityLog.objects
+        .filter(user_id__in=user_ids)
+        .order_by("created_at")
+        .values_list("user_id", "action", "created_at", "status")
+    )
+    for uid, action_val, created_val, status_val in logs:
+        rec = info_map[uid]
+        if action_val in ("verification_email_sent", "verification_email_failed"):
+            rec["email_sent_at"] = created_val
+            rec["email_status"] = "Sent" if status_val == "success" else "Failed"
+        elif action_val == "set_password":
+            rec["password_set_at"] = created_val
+        elif action_val == "login":
+            rec["login_count"] += 1
+    return info_map
+
+
+def _serialize_auth_fields(user, info):
+    def _fmt(dt):
+        if not dt:
+            return "-"
+        return localtime(dt).strftime("%d %b %Y, %I:%M %p")
+
+    password_is_set = bool(user.is_verified or user.has_usable_password())
+    login_count = info["login_count"] if info["login_count"] else (1 if user.last_login else 0)
+    if info["email_status"]:
+        email_status = info["email_status"]
+    elif user.is_verified:
+        email_status = "Verified"
+    else:
+        email_status = "Pending"
+
+    can_resend = bool(not (user.is_verified and user.is_active and password_is_set))
+    if password_is_set and user.is_active:
+        pw_label = "Password Set (Active)"
+    elif password_is_set:
+        pw_label = "Password Set (Inactive)"
+    else:
+        pw_label = "Pending Password Setup"
+
+    return {
+        "mobile_number": str(user.mobile_number or "") or "-",
+        "email_status": email_status,
+        "email_sent_at": _fmt(info["email_sent_at"]),
+        "password_set": password_is_set,
+        "password_status_label": pw_label,
+        "password_set_at": _fmt(info["password_set_at"]) if info["password_set_at"] else ("Verified" if user.is_verified else "-"),
+        "is_active": bool(user.is_active),
+        "is_verified": bool(user.is_verified),
+        "login_count": login_count,
+        "last_login": _fmt(user.last_login) if user.last_login else "Never",
+        "can_resend_verification": can_resend,
+    }
+
+
 @login_required
 @user_passes_test(is_admin)
 def admin_trainer_list(request):
@@ -1894,6 +2871,14 @@ def admin_trainer_list(request):
         .order_by("user__first_name", "user__last_name", "user__email")
     )
 
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            trainers = trainers.filter(Q(college=user_college) | Q(college__isnull=True))
+        else:
+            trainers = trainers.none()
+
     if q:
         trainers = trainers.filter(
             Q(user__first_name__icontains=q) |
@@ -1906,6 +2891,7 @@ def admin_trainer_list(request):
 
     paginator = Paginator(trainers, per_page)
     page_obj = paginator.get_page(page)
+    auth_map = _collect_staff_auth_meta([t.user_id for t in page_obj])
 
     results = []
     for t in page_obj:
@@ -1925,12 +2911,14 @@ def admin_trainer_list(request):
 
         results.append({
             "id": str(t.user_id),  # primary key of TrainerProfile is user_id
+            "role": "trainer",
             "name": full_name,
             "email": t.user.email,
             "skill_summary": t.skill_summary,
             "domains": sorted(doms),
             "subdomains": sorted(subs),
             "profile_pdf_url": (t.profile_pdf.url if t.profile_pdf else None),
+            **_serialize_auth_fields(t.user, auth_map[t.user_id]),
         })
 
     return JsonResponse({
@@ -1941,6 +2929,136 @@ def admin_trainer_list(request):
         "has_next": page_obj.has_next(),
         "has_prev": page_obj.has_previous(),
     })
+
+
+@login_required
+@user_passes_test(is_admin)
+@require_GET
+def admin_tpo_list(request):
+    """Paginated list of TPO accounts with college assignment and auth/password setup telemetry."""
+    from tpo.models import TpoProfile
+
+    q = request.GET.get("q", "").strip()
+    page = int(request.GET.get("page", 1))
+    per_page = int(request.GET.get("per_page", 20))
+
+    tpos = (
+        TpoProfile.objects
+        .select_related("user", "college")
+        .order_by("user__first_name", "user__last_name", "user__email")
+    )
+
+    if request.user.is_authenticated and request.user.role != "admin":
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            tpos = tpos.filter(college=user_college)
+        else:
+            tpos = tpos.none()
+
+    if q:
+        tpos = tpos.filter(
+            Q(user__first_name__icontains=q) |
+            Q(user__last_name__icontains=q) |
+            Q(user__email__icontains=q) |
+            Q(user__mobile_number__icontains=q) |
+            Q(college__name__icontains=q)
+        ).distinct()
+
+    paginator = Paginator(tpos, per_page)
+    page_obj = paginator.get_page(page)
+    auth_map = _collect_staff_auth_meta([tp.user_id for tp in page_obj])
+
+    results = []
+    for tp in page_obj:
+        first = (tp.user.first_name or "").strip()
+        last = (tp.user.last_name or "").strip()
+        full_name = f"{first} {last}".strip() or tp.user.username
+        results.append({
+            "id": str(tp.user_id),
+            "role": "tpo",
+            "name": full_name,
+            "email": tp.user.email,
+            "college_name": tp.college.name if tp.college else "Unassigned",
+            "college_id": str(tp.college_id) if tp.college_id else "",
+            "gender": tp.user.gender or "-",
+            **_serialize_auth_fields(tp.user, auth_map[tp.user_id]),
+        })
+
+    return JsonResponse({
+        "results": results,
+        "page": page_obj.number,
+        "num_pages": paginator.num_pages,
+        "total": paginator.count,
+        "has_next": page_obj.has_next(),
+        "has_prev": page_obj.has_previous(),
+    })
+
+
+@login_required
+@user_passes_test(is_admin)
+@require_http_methods(["DELETE"])
+def admin_tpo_delete(request, tpo_id):
+    from tpo.models import TpoProfile
+
+    tpo = get_object_or_404(TpoProfile.objects.select_related("user", "college"), pk=tpo_id)
+    if request.user.role in ("college_admin", "faculty"):
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if not user_college or tpo.college_id != user_college.id:
+            return JsonResponse({"status": "error", "message": "Permission denied for this college."}, status=403)
+    tpo.user.delete()
+    return JsonResponse({"success": True})
+
+
+@login_required
+@user_passes_test(is_admin)
+@require_POST
+def admin_staff_resend_verification(request):
+    """Resend verification / password-setup email for a Trainer or TPO account."""
+    from django.contrib.auth import get_user_model
+    from tpo.models import TpoProfile
+    from users.utils import send_verification_email
+
+    try:
+        payload = json.loads(request.body or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"status": "error", "message": "Invalid request payload."}, status=400)
+
+    user_id = str(payload.get("user_id") or "").strip()
+    if not user_id:
+        return JsonResponse({"status": "error", "message": "User ID is required."}, status=400)
+
+    target_user = get_user_model().objects.filter(id=user_id, role__in=("trainer", "tpo")).first()
+    if not target_user:
+        return JsonResponse({"status": "error", "message": "Trainer or TPO account not found."}, status=404)
+
+    if request.user.role in ("college_admin", "faculty"):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+        if target_user.role == "tpo":
+            allowed = bool(user_col and TpoProfile.objects.filter(user=target_user, college=user_col).exists())
+        else:
+            allowed = bool(user_col and TrainerProfile.objects.filter(user=target_user).filter(Q(college=user_col) | Q(college__isnull=True)).exists()) if hasattr(TrainerProfile, "college") else True
+        if not allowed:
+            return JsonResponse({"status": "error", "message": "Permission denied for this college."}, status=403)
+
+    if target_user.is_verified and target_user.is_active and target_user.has_usable_password():
+        return JsonResponse(
+            {"status": "error", "message": f"{target_user.email} has already verified their email and set a password."},
+            status=400,
+        )
+
+    sent = send_verification_email(request, target_user)
+    if sent:
+        return JsonResponse({
+            "status": "success",
+            "message": f"Verification & password setup email sent to {target_user.email}.",
+        })
+    return JsonResponse({
+        "status": "error",
+        "message": f"Failed to send verification email to {target_user.email}. Check SMTP settings.",
+    }, status=502)
 # ---------------------------
 # Delete a trainer
 # ---------------------------
@@ -1991,17 +3109,31 @@ def admin_attendance_list(request):
         "session__college", "session__course", "session__section"   # OK fixed lowercase
     )
 
-    # Apply filters on session/student
-    college_raw = request.GET.getlist('college') or request.GET.get('college')
-    if college_raw:
-        college_ids = []
-        if isinstance(college_raw, list):
-            for val in college_raw:
-                college_ids.extend([v.strip() for v in val.split(',') if v.strip()])
+    # Multi-tenant isolation: Scoping for non-superadmin users (college_admin, faculty, etc.)
+    if request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            from django.db.models import Q
+            qs = qs.filter(Q(session__college=user_college) | Q(student__college=user_college))
         else:
-            college_ids = [v.strip() for v in college_raw.split(',') if v.strip()]
-        if college_ids:
-            qs = qs.filter(session__college_id__in=college_ids)
+            return JsonResponse({
+                "records": [],
+                "per_student": [],
+                "summary": {"total_records": 0, "present": 0, "absent": 0, "attendance_percentage": 0.0},
+            })
+    else:
+        # Apply filters on session/student for platform super admin
+        college_raw = request.GET.getlist('college') or request.GET.get('college')
+        if college_raw:
+            college_ids = []
+            if isinstance(college_raw, list):
+                for val in college_raw:
+                    college_ids.extend([v.strip() for v in val.split(',') if v.strip()])
+            else:
+                college_ids = [v.strip() for v in college_raw.split(',') if v.strip()]
+            if college_ids:
+                qs = qs.filter(session__college_id__in=college_ids)
 
     course_raw = request.GET.getlist('course') or request.GET.get('course')
     if course_raw:
@@ -2114,108 +3246,423 @@ def admin_attendance_list(request):
     })
 
 
+def _ordinal_label(value):
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return str(value)
+    if 11 <= (n % 100) <= 13:
+        suffix = "th"
+    else:
+        suffix = {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
+def _format_attendance_date(date_str):
+    try:
+        dt = datetime.strptime(date_str, "%Y-%m-%d")
+        return f"{_ordinal_label(dt.day)} {dt.strftime('%B')}"
+    except (TypeError, ValueError):
+        return str(date_str)
+
+
+def _sanitize_sheet_title(raw_title, used_titles):
+    cleaned = re.sub(r'[\\/*?:\[\]]', " ", str(raw_title or "Attendance")).strip() or "Attendance"
+    candidate = cleaned[:31]
+    counter = 2
+    while candidate in used_titles:
+        suffix = f" ({counter})"
+        candidate = f"{cleaned[:31 - len(suffix)]}{suffix}"
+        counter += 1
+    used_titles.add(candidate)
+    return candidate
+
+
+def _build_attendance_sheet(ws, banner_title, sheet_records, logo_path):
+    from openpyxl.drawing.image import Image
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.datavalidation import DataValidation
+
+    thin_side = Side(style="thin", color="000000")
+    medium_side = Side(style="medium", color="000000")
+
+    banner_green_fill = PatternFill(start_color="008037", end_color="008037", fill_type="solid")
+    white_fill = PatternFill(start_color="FFFFFF", end_color="FFFFFF", fill_type="solid")
+    present_fill = PatternFill(start_color="C6EFCE", end_color="C6EFCE", fill_type="solid")
+    absent_fill = PatternFill(start_color="FFC7CE", end_color="FFC7CE", fill_type="solid")
+
+    banner_font = Font(size=20, bold=True, color="FFFFFF", name="Calibri")
+    header_font = Font(size=11, bold=True, color="000000", name="Calibri")
+    body_font = Font(size=11, color="000000", name="Calibri")
+    present_font = Font(size=11, bold=False, color="006100", name="Calibri")
+    absent_font = Font(size=11, bold=False, color="9C0006", name="Calibri")
+
+    center_align = Alignment(horizontal="center", vertical="center")
+    left_align = Alignment(horizontal="left", vertical="center")
+
+    # Group distinct (date, slot) columns chronologically
+    slots_by_date = defaultdict(set)
+    students_set = set()
+    status_lookup = {}
+
+    for rec in sheet_records:
+        date_str = rec.get("date", "")
+        slot_val = rec.get("slot")
+        usn = rec.get("student_usn", "")
+        name = rec.get("student_name", "")
+        status_code = "P" if rec.get("status") == "Present" else "A"
+
+        if date_str and slot_val is not None:
+            try:
+                slot_num = int(slot_val)
+            except (TypeError, ValueError):
+                slot_num = slot_val
+            slots_by_date[date_str].add(slot_num)
+            status_lookup[(usn, name, date_str, slot_num)] = status_code
+
+        students_set.add((usn, name))
+
+    sorted_dates = sorted(slots_by_date.keys())
+    date_groups = []
+    date_slot_cols = []
+    for date_str in sorted_dates:
+        slots = sorted(
+            slots_by_date[date_str],
+            key=lambda s: (0, int(s)) if str(s).isdigit() else (1, str(s)),
+        )
+        start_col = 4 + len(date_slot_cols)
+        for slot_num in slots:
+            date_slot_cols.append((date_str, slot_num))
+        end_col = 3 + len(date_slot_cols)
+        date_groups.append((date_str, slots, start_col, end_col))
+
+    sorted_students = sorted(students_set, key=lambda item: (item[0] or "", item[1] or ""))
+    last_col = (3 + len(date_slot_cols)) if date_slot_cols else 6
+
+    # ---------- Row 1: Logo + Green Title Banner ----------
+    ws.row_dimensions[1].height = 54
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=2)
+    for col in (1, 2):
+        cell = ws.cell(row=1, column=col)
+        cell.fill = white_fill
+        cell.border = Border(
+            left=thin_side if col == 1 else None,
+            right=thin_side if col == 2 else None,
+            top=thin_side,
+            bottom=thin_side,
+        )
+
+    try:
+        img = Image(logo_path)
+        img.width, img.height = 140, 46
+        ws.add_image(img, "A1")
+    except Exception:
+        pass
+
+    if last_col > 3:
+        ws.merge_cells(start_row=1, start_column=3, end_row=1, end_column=last_col)
+    banner_cell = ws.cell(row=1, column=3, value=banner_title)
+    banner_cell.font = banner_font
+    banner_cell.alignment = center_align
+    for col in range(3, last_col + 1):
+        c = ws.cell(row=1, column=col)
+        c.fill = banner_green_fill
+        c.border = Border(
+            left=thin_side if col == 3 else None,
+            right=thin_side if col == last_col else None,
+            top=thin_side,
+            bottom=thin_side,
+        )
+
+    # ---------- Row 2: Date Headers ----------
+    ws.row_dimensions[2].height = 22
+    for col in (1, 2, 3):
+        c = ws.cell(row=2, column=col, value="")
+        c.fill = white_fill
+        c.border = Border(
+            left=thin_side,
+            right=medium_side if col == 3 else thin_side,
+            top=thin_side,
+            bottom=thin_side,
+        )
+
+    for date_str, slots, start_col, end_col in date_groups:
+        if end_col > start_col:
+            ws.merge_cells(start_row=2, start_column=start_col, end_row=2, end_column=end_col)
+        date_cell = ws.cell(row=2, column=start_col, value=_format_attendance_date(date_str))
+        date_cell.font = header_font
+        date_cell.alignment = center_align
+        for col in range(start_col, end_col + 1):
+            c = ws.cell(row=2, column=col)
+            c.fill = white_fill
+            c.border = Border(
+                left=medium_side if col == start_col else thin_side,
+                right=medium_side if col == end_col else thin_side,
+                top=thin_side,
+                bottom=thin_side,
+            )
+
+    # ---------- Row 3: Column & Session Headers ----------
+    ws.row_dimensions[3].height = 22
+    fixed_headers = ["Sl.No.", "USN", "Name of the Student"]
+    for col, title in enumerate(fixed_headers, start=1):
+        c = ws.cell(row=3, column=col, value=title)
+        c.font = header_font
+        c.fill = white_fill
+        c.alignment = center_align
+        c.border = Border(
+            left=thin_side,
+            right=medium_side if col == 3 else thin_side,
+            top=thin_side,
+            bottom=medium_side,
+        )
+
+    group_bounds = {}
+    for _, _, start_col, end_col in date_groups:
+        for col in range(start_col, end_col + 1):
+            group_bounds[col] = (col == start_col, col == end_col)
+
+    for offset, (_, slot_num) in enumerate(date_slot_cols):
+        col = 4 + offset
+        is_first, is_last = group_bounds.get(col, (False, False))
+        c = ws.cell(row=3, column=col, value=f"S{slot_num}")
+        c.font = header_font
+        c.fill = white_fill
+        c.alignment = center_align
+        c.border = Border(
+            left=medium_side if is_first else thin_side,
+            right=medium_side if is_last else thin_side,
+            top=thin_side,
+            bottom=medium_side,
+        )
+
+    # ---------- Row 4+: Student Attendance Matrix ----------
+    data_start = 4
+    max_usn_len = 12
+    max_name_len = 22
+
+    if sorted_students:
+        for idx, (usn, name) in enumerate(sorted_students, start=1):
+            row_num = data_start + idx - 1
+            ws.row_dimensions[row_num].height = 20
+            max_usn_len = max(max_usn_len, len(str(usn or "")))
+            max_name_len = max(max_name_len, len(str(name or "")))
+
+            c_sno = ws.cell(row=row_num, column=1, value=idx)
+            c_sno.font = body_font
+            c_sno.alignment = center_align
+            c_sno.border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+            c_usn = ws.cell(row=row_num, column=2, value=usn)
+            c_usn.font = body_font
+            c_usn.alignment = center_align
+            c_usn.border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+            c_name = ws.cell(row=row_num, column=3, value=name)
+            c_name.font = body_font
+            c_name.alignment = left_align
+            c_name.border = Border(left=thin_side, right=medium_side, top=thin_side, bottom=thin_side)
+
+            for offset, (date_str, slot_num) in enumerate(date_slot_cols):
+                col = 4 + offset
+                is_first, is_last = group_bounds.get(col, (False, False))
+                val = status_lookup.get((usn, name, date_str, slot_num), "")
+                cell = ws.cell(row=row_num, column=col, value=val)
+                cell.alignment = center_align
+                cell.border = Border(
+                    left=medium_side if is_first else thin_side,
+                    right=medium_side if is_last else thin_side,
+                    top=thin_side,
+                    bottom=thin_side,
+                )
+                if val == "P":
+                    cell.fill = present_fill
+                    cell.font = present_font
+                elif val == "A":
+                    cell.fill = absent_fill
+                    cell.font = absent_font
+                else:
+                    cell.fill = white_fill
+                    cell.font = body_font
+
+        last_row = data_start + len(sorted_students) - 1
+        if date_slot_cols:
+            dv = DataValidation(type="list", formula1='"P,A"', allow_blank=True)
+            ws.add_data_validation(dv)
+            dv.add(f"D{data_start}:{get_column_letter(last_col)}{last_row}")
+
+            # ---------- Summary Rows: Total, Present, Absent, Percentage ----------
+            r_total = last_row + 1
+            r_present = last_row + 2
+            r_absent = last_row + 3
+            r_pct = last_row + 4
+
+            summary_labels = [
+                (r_total, "Total"),
+                (r_present, "Present"),
+                (r_absent, "Absent"),
+                (r_pct, "Percentage"),
+            ]
+
+            for s_row, label in summary_labels:
+                ws.row_dimensions[s_row].height = 20
+                top_border = medium_side if s_row == r_total else thin_side
+                bottom_border = medium_side if s_row == r_pct else thin_side
+
+                lbl_cell = ws.cell(row=s_row, column=3, value=label)
+                lbl_cell.font = header_font
+                lbl_cell.fill = white_fill
+                lbl_cell.alignment = center_align
+                lbl_cell.border = Border(
+                    left=medium_side,
+                    right=medium_side,
+                    top=top_border,
+                    bottom=bottom_border,
+                )
+
+                for offset in range(len(date_slot_cols)):
+                    col = 4 + offset
+                    col_letter = get_column_letter(col)
+                    is_first, is_last = group_bounds.get(col, (False, False))
+
+                    if s_row == r_total:
+                        val = f"={col_letter}{r_present}+{col_letter}{r_absent}"
+                    elif s_row == r_present:
+                        val = f'=COUNTIF({col_letter}{data_start}:{col_letter}{last_row},"P")'
+                    elif s_row == r_absent:
+                        val = f'=COUNTIF({col_letter}{data_start}:{col_letter}{last_row},"A")'
+                    else:
+                        val = f"=IF({col_letter}{r_total}>0,{col_letter}{r_present}/{col_letter}{r_total},0)"
+
+                    s_cell = ws.cell(row=s_row, column=col, value=val)
+                    s_cell.font = body_font
+                    s_cell.fill = white_fill
+                    s_cell.alignment = center_align
+                    s_cell.border = Border(
+                        left=medium_side if is_first else thin_side,
+                        right=medium_side if is_last else thin_side,
+                        top=top_border,
+                        bottom=bottom_border,
+                    )
+                    if s_row == r_pct:
+                        s_cell.number_format = "0%"
+    else:
+        ws.row_dimensions[data_start].height = 22
+        empty_cell = ws.cell(row=data_start, column=1, value="No attendance records found for the selected filters.")
+        empty_cell.font = Font(italic=True, color="64748B", size=11, name="Calibri")
+        empty_cell.alignment = center_align
+        if last_col > 1:
+            ws.merge_cells(start_row=data_start, start_column=1, end_row=data_start, end_column=last_col)
+
+    # ---------- Column Widths ----------
+    ws.column_dimensions["A"].width = 8
+    ws.column_dimensions["B"].width = min(max(max_usn_len + 3, 16), 24)
+    ws.column_dimensions["C"].width = min(max(max_name_len + 4, 24), 40)
+
+    for date_str, slots, start_col, end_col in date_groups:
+        date_label_len = len(_format_attendance_date(date_str)) + 2
+        per_col_width = max(7, -(-date_label_len // max(len(slots), 1)))
+        for col in range(start_col, end_col + 1):
+            ws.column_dimensions[get_column_letter(col)].width = per_col_width
+
+    if date_slot_cols:
+        ws.freeze_panes = "D4"
+
+
+def _parse_filter_ids(request, param_name):
+    raw_vals = request.GET.getlist(param_name) or request.GET.get(param_name)
+    if not raw_vals:
+        return []
+    items = raw_vals if isinstance(raw_vals, list) else [raw_vals]
+    parsed = []
+    for val in items:
+        for part in str(val).split(","):
+            part = part.strip()
+            if part and part not in parsed:
+                parsed.append(part)
+    return parsed
+
+
 @login_required
 @user_passes_test(is_admin)
 def admin_attendance_download(request):
     """
-    Download attendance Excel file with:
-    - Corner logo
-    - Green styled header: 'STUDENT ATTENDANCE'
-    - Attendance data table starting from row 6
+    Download attendance Excel file formatted as a session-wise matrix:
+    - Row 1: ATOM logo (A1:B1) + Green banner 'Training Attendance - <Course> <Semester>'
+    - Row 2: Merged date headers (e.g. '13th October')
+    - Row 3: Sl.No., USN, Name of the Student, and S1/S2/S3 session headers
+    - Row 4+: P (green) / A (red) attendance cells with dropdown validation
+    - Creates a separate worksheet per course (and semester), including selected courses with no records.
     """
+    import os
+    from django.conf import settings
 
-    import json, openpyxl
-    from io import BytesIO
-    from datetime import datetime
-    from django.http import HttpResponse
-    from openpyxl.drawing.image import Image
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
-
-    # Fetch attendance data
+    # Fetch attendance data using the same filter & tenant-scoping rules
     response = admin_attendance_list(request)
     if response.status_code != 200:
         return response
 
     data = json.loads(response.content.decode("utf-8"))
+    records = data.get("records", [])
 
-    # ---------- Workbook setup ----------
+    selected_course_ids = [cid for cid in _parse_filter_ids(request, "course") if cid.isdigit()]
+    selected_courses = (
+        list(Course.objects.filter(id__in=selected_course_ids).order_by("name"))
+        if selected_course_ids
+        else []
+    )
+
     wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Attendance Report"
+    logo_path = os.path.join(settings.BASE_DIR, "static", "images", "atomshaalelogo.png")
+    used_titles = set()
 
-    green_fill = PatternFill(start_color="008037", end_color="008037", fill_type="solid")
+    if not records and not selected_courses:
+        ws = wb.active
+        ws.title = _sanitize_sheet_title("Attendance", used_titles)
+        _build_attendance_sheet(ws, "Training Attendance", [], logo_path)
+    else:
+        distinct_colleges = {r.get("college", "") for r in records if r.get("college")}
+        multi_college = len(distinct_colleges) > 1
 
-    # ---------- Logo ----------
-    logo_path = "static/images/atomshaalelogo.png"  # uploaded logo path
-    try:
-        img = Image(logo_path)
-        img.width, img.height = 160, 70
-        ws.add_image(img, "A1")
-    except Exception as e:
-        print("Logo load failed:", e)
+        grouped = defaultdict(list)
+        courses_with_records = set()
+        for rec in records:
+            college_name = rec.get("college", "") if multi_college else ""
+            course_name = rec.get("course", "") or "Attendance"
+            semester_val = rec.get("semester")
+            grouped[(college_name, course_name, semester_val)].append(rec)
+            courses_with_records.add(course_name)
 
-    # ---------- Header Banner ----------
-    ws.merge_cells("C1:O3")
-    ws["C1"] = "STUDENT ATTENDANCE"
-    ws["C1"].font = Font(size=22, bold=True, color="FFFFFF", name="Calibri")
-    ws["C1"].alignment = Alignment(horizontal="center", vertical="center")
-    for row in ws["C1:O3"]:
-        for cell in row:
-            cell.fill = green_fill
+        # Ensure every explicitly selected course gets its own sheet even if it has 0 records
+        for course_obj in selected_courses:
+            if course_obj.name not in courses_with_records:
+                grouped[("", course_obj.name, None)] = []
 
-    # ---------- Table Header (starts at row 6) ----------
-    start_row = 6
-    headers = [
-        "USN", "Name", "College", "Course", "Year",
-        "Semester", "Section", "Date", "Slot", "Status"
-    ]
-    for col_index, header in enumerate(headers, start=1):
-        cell = ws.cell(row=start_row, column=col_index, value=header)
-        cell.font = Font(bold=True, color="FFFFFF")
-        cell.fill = green_fill
-        cell.alignment = Alignment(horizontal="center", vertical="center")
-        cell.border = Border(left=Side(style="thin"), right=Side(style="thin"),
-                             top=Side(style="thin"), bottom=Side(style="thin"))
+        sorted_groups = sorted(
+            grouped.items(),
+            key=lambda item: (
+                item[0][0] or "",
+                item[0][1] or "",
+                int(item[0][2]) if str(item[0][2]).isdigit() else 999,
+            ),
+        )
 
-    # ---------- Table Data (from row 7 onward) ----------
-    data_start = start_row + 1
-    for i, row in enumerate(data["records"], start=data_start):
-        ws.cell(row=i, column=1, value=row["student_usn"])
-        ws.cell(row=i, column=2, value=row["student_name"])
-        ws.cell(row=i, column=3, value=row["college"])
-        ws.cell(row=i, column=4, value=row["course"])
-        ws.cell(row=i, column=5, value=row["year"])
-        ws.cell(row=i, column=6, value=row["semester"])
-        ws.cell(row=i, column=7, value=row["section"])
-        ws.cell(row=i, column=8, value=row["date"])
-        ws.cell(row=i, column=9, value=row["slot"])
-        ws.cell(row=i, column=10, value=row["status"])
+        for idx, ((college_name, course_name, semester_val), group_records) in enumerate(sorted_groups):
+            sem_label = _ordinal_label(semester_val) if semester_val not in (None, "") else ""
+            batch_label = f"{course_name} {sem_label}".strip()
 
-    # ---------- Auto-fit Columns ----------
-    for i, column_cells in enumerate(ws.columns, start=1):
-        max_length = 0
-        for cell in column_cells:
-            if cell.value:
-                max_length = max(max_length, len(str(cell.value)))
-        ws.column_dimensions[get_column_letter(i)].width = min(max(max_length + 3, 12), 40)
+            if multi_college and college_name:
+                banner_title = f"Training Attendance - {college_name} - {batch_label}"
+                raw_tab = f"{college_name[:10]} {batch_label}"
+            else:
+                banner_title = f"Training Attendance - {batch_label}"
+                raw_tab = batch_label
 
-    # ---------- Alignment & Borders ----------
-    for row in ws.iter_rows(min_row=data_start, max_row=ws.max_row):
-        for cell in row:
-            cell.alignment = Alignment(horizontal="center", vertical="center")
-            cell.border = Border(left=Side(style="thin"), right=Side(style="thin"),
-                                 top=Side(style="thin"), bottom=Side(style="thin"))
+            ws = wb.active if idx == 0 else wb.create_sheet()
+            ws.title = _sanitize_sheet_title(raw_tab, used_titles)
+            _build_attendance_sheet(ws, banner_title, group_records, logo_path)
 
-    # ---------- Footer ----------
-    footer_row = ws.max_row + 3
-    ws.merge_cells(f"A{footer_row}:J{footer_row}")
-    footer = ws[f"A{footer_row}"]
-    footer.value = "Atomshaale — Powered by ATOM"
-    footer.font = Font(italic=True, color="808080", size=10)
-    footer.alignment = Alignment(horizontal="center", vertical="center")
-
-    # ---------- Export ----------
     buffer = BytesIO()
     wb.save(buffer)
     buffer.seek(0)
@@ -2223,7 +3670,7 @@ def admin_attendance_download(request):
     filename = f"attendance_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
     resp = HttpResponse(
         buffer,
-        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
     resp["Content-Disposition"] = f'attachment; filename="{filename}"'
     return resp
@@ -2260,7 +3707,14 @@ def _feedback_queryset(request):
         return [p.strip() for p in param.split(",") if p.strip()]
 
     c_list = get_list(college_ids)
-    if c_list:
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            feedback_qs = feedback_qs.filter(session__college=user_college)
+        else:
+            return feedback_qs.none()
+    elif c_list:
         feedback_qs = feedback_qs.filter(session__college_id__in=c_list)
 
     co_list = get_list(course_ids)
@@ -2376,6 +3830,13 @@ def get_sections(request):
         if course_id:
             sections = sections.filter(sessionschedule__course_id=course_id).distinct()
         data = [{"id": s.name, "name": s.name} for s in sections.order_by("name")]
+        if college_id:
+            from student.models import StudentProfile
+            has_unassigned = StudentProfile.objects.filter(college_id=college_id, section__isnull=True)
+            if course_ids:
+                has_unassigned = has_unassigned.filter(course_id__in=course_ids)
+            if has_unassigned.exists():
+                data.append({"id": "None", "name": "No Section / N/A"})
         return JsonResponse(data, safe=False)
     except Exception as e:
         return JsonResponse({"error": str(e)}, status=500)
@@ -2404,6 +3865,12 @@ def admin_feedback_session_detail(request):
 
     if not all([trainer, date, slot, section, semester, year, course, college]):
         raise Http404("Missing session filters")
+
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+        if user_col and str(user_col.id) != str(college):
+            raise Http404("Unauthorized")
 
     feedback_qs = (
         SessionTrainerFeedback.objects
@@ -2500,6 +3967,12 @@ def admin_feedback_detail(request, feedback_id):
         pk=feedback_id
     )
 
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+        if user_col and feedback.session and feedback.session.college_id != user_col.id:
+            raise Http404("Unauthorized")
+
     sf = feedback.feedback
     student = sf.student
 
@@ -2591,6 +4064,11 @@ def admin_feedback_download(request):
 @login_required
 @user_passes_test(is_admin)
 def get_colleges(request):
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            return JsonResponse([{'id': str(user_college.id), 'name': user_college.name}], safe=False)
     colleges = College.objects.values("id", "name")
     return JsonResponse(list(colleges), safe=False)
 
@@ -2600,11 +4078,23 @@ def get_colleges(request):
 @user_passes_test(is_admin)
 def get_courses(request):
     """
-    Return all available courses (since Course is independent).
+    Return available courses (scoped to user's college if tenant, or filtered by requested college).
     """
     try:
         from college.models import Course
-        courses = Course.objects.values("id", "name")
+        if request.user.role != 'admin':
+            from college.permissions import get_user_college
+            col = get_user_college(request.user)
+            if col:
+                courses = Course.objects.filter(college_courses__college=col).distinct().values("id", "name")
+            else:
+                courses = Course.objects.none()
+        else:
+            college_id = request.GET.get("college")
+            if college_id:
+                courses = Course.objects.filter(college_courses__college_id=college_id).distinct().values("id", "name")
+            else:
+                courses = Course.objects.values("id", "name")
         data = [{"id": c["id"], "name": c["name"]} for c in courses]
         return JsonResponse(data, safe=False)
     except Exception as e:
@@ -2644,6 +4134,11 @@ def get_sections(request):
     """Return available sections for the selected college and course(s)."""
     try:
         college_id = request.GET.get("college")
+        if request.user.role != 'admin':
+            from college.permissions import get_user_college
+            col = get_user_college(request.user)
+            if col:
+                college_id = str(col.id)
         course_raw = request.GET.get("course", "")
         course_ids = [c.strip() for c in course_raw.split(",") if c.strip()]
         
@@ -2669,6 +4164,13 @@ def get_sections(request):
             sections = sections.filter(sessionschedule__course_id=course_raw).distinct()
             
         data = [{"id": s.name, "name": s.name} for s in sections.order_by("name")]
+        if college_id:
+            from student.models import StudentProfile
+            has_unassigned = StudentProfile.objects.filter(college_id=college_id, section__isnull=True)
+            if course_ids:
+                has_unassigned = has_unassigned.filter(course_id__in=course_ids)
+            if has_unassigned.exists():
+                data.append({"id": "None", "name": "No Section / N/A"})
         return JsonResponse(data, safe=False)
     except Exception as e:
         return JsonResponse({"error": str(e)}, status=500)
@@ -2677,7 +4179,19 @@ def get_sections(request):
 @login_required
 @user_passes_test(is_admin)
 def get_domains(request):
-    domains = Domain.objects.values("id", "domain_name")
+    qs = Domain.objects.all()
+    if request.user.role in ('college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            qs = qs.filter(Q(college=user_college) | Q(college__isnull=True))
+        else:
+            qs = qs.filter(college__isnull=True)
+    else:
+        college_id = request.GET.get("college")
+        if college_id:
+            qs = qs.filter(Q(college_id=college_id) | Q(college__isnull=True))
+    domains = qs.values("id", "domain_name")
     return JsonResponse(list(domains), safe=False)
 
 
@@ -2687,7 +4201,19 @@ def get_domains(request):
 def get_subdomains(request, domain_id):
     """Return all subdomains for the selected domain."""
     try:
-        subdomains = SubDomain.objects.filter(domain__id=domain_id).values("id", "subdomain_name")
+        qs = SubDomain.objects.filter(domain__id=domain_id)
+        if request.user.role in ('college_admin', 'faculty'):
+            from college.permissions import get_user_college
+            user_college = get_user_college(request.user)
+            if user_college:
+                qs = qs.filter(Q(college=user_college) | Q(college__isnull=True))
+            else:
+                qs = qs.filter(college__isnull=True)
+        else:
+            college_id = request.GET.get("college")
+            if college_id:
+                qs = qs.filter(Q(college_id=college_id) | Q(college__isnull=True))
+        subdomains = qs.values("id", "subdomain_name")
         return JsonResponse(list(subdomains), safe=False)
     except SubDomain.DoesNotExist:
         return JsonResponse([], safe=False)
@@ -2702,7 +4228,15 @@ def get_trainers(request):
     Return a list of all trainers for dropdown population.
     Uses 'user_id' as primary key since TrainerProfile has no 'id' field.
     """
-    trainers = TrainerProfile.objects.values("user_id", "user__first_name", "user__last_name")
+    qs = TrainerProfile.objects.all()
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            qs = qs.filter(Q(college=user_college) | Q(college__isnull=True))
+        else:
+            qs = qs.none()
+    trainers = qs.values("user_id", "user__first_name", "user__last_name")
     data = [
         {
             "id": t["user_id"],
@@ -2723,8 +4257,15 @@ def create_session_schedule(request):
     Handles validation and logs clear error messages for debugging.
     """
     try:
+        college_id = request.POST.get("college")
+        if request.user.is_authenticated and request.user.role != 'admin':
+            from college.permissions import get_user_college
+            user_college = get_user_college(request.user)
+            if user_college:
+                college_id = str(user_college.id)
+
         form_data = {
-            "college_id": request.POST.get("college"),
+            "college_id": college_id,
             "course_id": request.POST.get("course"),
             "section_id": request.POST.get("section"),
             "domain_id": request.POST.get("domain"),
@@ -2747,6 +4288,18 @@ def create_session_schedule(request):
             return JsonResponse({
                 "success": False,
                 "message": f"WARNING Missing required fields: {', '.join(missing)}"
+            }, status=400)
+
+        # Validate slot_no 1..10
+        try:
+            slot_int = int(safe_data["slot_no"])
+            if slot_int < 1 or slot_int > 10:
+                raise ValueError
+            safe_data["slot_no"] = slot_int
+        except (TypeError, ValueError):
+            return JsonResponse({
+                "success": False,
+                "message": "Slot must be an integer between 1 and 10."
             }, status=400)
 
         # OK Create session schedule
@@ -2781,7 +4334,19 @@ def get_modules(request):
         if subdomain_id:
             filters["subdomain_id"] = subdomain_id
             
-        modules = Module.objects.filter(**filters).order_by("module_name")
+        qs = Module.objects.filter(**filters)
+        if request.user.role in ('college_admin', 'faculty'):
+            from college.permissions import get_user_college
+            user_college = get_user_college(request.user)
+            if user_college:
+                qs = qs.filter(Q(college=user_college) | Q(college__isnull=True))
+            else:
+                qs = qs.filter(college__isnull=True)
+        else:
+            college_id = request.GET.get("college")
+            if college_id:
+                qs = qs.filter(Q(college_id=college_id) | Q(college__isnull=True))
+        modules = qs.order_by("module_name")
         data = [{"id": str(m.id), "name": m.module_name} for m in modules]
         return JsonResponse(data, safe=False)
     except Exception as e:
@@ -2807,6 +4372,11 @@ def bulk_create_session_schedule(request):
             for index, item in enumerate(schedules_data):
                 try:
                     college_id = item.get("college")
+                    if request.user.is_authenticated and request.user.role != 'admin':
+                        from college.permissions import get_user_college
+                        user_college = get_user_college(request.user)
+                        if user_college:
+                            college_id = str(user_college.id)
                     course_id = item.get("course")
                     section_id = item.get("section")
                     domain_id = item.get("domain")
@@ -2828,6 +4398,9 @@ def bulk_create_session_schedule(request):
                         year = int(year)
                     except ValueError:
                         raise ValidationError(f"Row {index+1}: Slot, Semester, and Year must be integers.")
+
+                    if slot_no < 1 or slot_no > 10:
+                        raise ValidationError(f"Row {index+1}: Slot must be between 1 and 10.")
                     
                     # Trainer availability conflict check
                     if trainer_id:
@@ -2958,10 +4531,10 @@ def bulk_upload_session_schedule_excel(request):
                     slot_val = get_val("slot")
                     try:
                         slot_no = int(slot_val)
-                        if slot_no not in [1, 2, 3, 4, 5]:
+                        if slot_no < 1 or slot_no > 10:
                             raise ValueError
                     except ValueError:
-                        raise ValidationError(f"Slot must be an integer between 1 and 5 (got '{slot_val}').")
+                        raise ValidationError(f"Slot must be an integer between 1 and 10 (got '{slot_val}').")
                     
                     # Resolve College
                     college_name = str(get_val("college")).strip()
@@ -3097,6 +4670,14 @@ def list_session_schedules(request):
             "college", "course", "section", "domain", "subdomain", "trainer", "module"
         ).order_by("-date", "slot_no")
 
+        if request.user.is_authenticated and request.user.role != 'admin':
+            from college.permissions import get_user_college
+            user_college = get_user_college(request.user)
+            if user_college:
+                schedules = schedules.filter(college=user_college)
+            else:
+                schedules = schedules.none()
+
         data = []
         for s in schedules:
             data.append({
@@ -3141,6 +4722,11 @@ def delete_session_schedule(request, schedule_id):
     """
     try:
         schedule = SessionSchedule.objects.get(id=schedule_id)
+        if request.user.is_authenticated and request.user.role != 'admin':
+            from college.permissions import get_user_college
+            user_college = get_user_college(request.user)
+            if user_college and schedule.college_id != user_college.id:
+                return JsonResponse({"success": False, "message": "Unauthorized."}, status=403)
         schedule.delete()
         return JsonResponse({"success": True, "message": "OK Session deleted successfully."})
     except SessionSchedule.DoesNotExist:
@@ -3159,6 +4745,11 @@ def update_session_schedule(request, schedule_id):
     """
     try:
         schedule = SessionSchedule.objects.get(id=schedule_id)
+        if request.user.is_authenticated and request.user.role != 'admin':
+            from college.permissions import get_user_college
+            user_college = get_user_college(request.user)
+            if user_college and schedule.college_id != user_college.id:
+                return JsonResponse({"success": False, "message": "Unauthorized."}, status=403)
 
         # Only update provided fields
         updatable_fields = [
@@ -3170,6 +4761,14 @@ def update_session_schedule(request, schedule_id):
         for field in updatable_fields:
             if field in request.POST:
                 val = request.POST[field]
+                if field == "slot_no":
+                    try:
+                        slot_int = int(val)
+                        if slot_int < 1 or slot_int > 10:
+                            raise ValueError
+                        val = slot_int
+                    except (TypeError, ValueError):
+                        return JsonResponse({"success": False, "message": "Slot must be an integer between 1 and 10."}, status=400)
                 setattr(schedule, field, val if val != "" else None)
 
         schedule.save()
@@ -3236,7 +4835,14 @@ def admin_trainer_reports_api(request):
         filters &= Q(trainer__user__id__in=t_list)
 
     c_list = get_list(college_ids)
-    if c_list:
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            filters &= Q(college=user_college)
+        else:
+            filters &= Q(pk__isnull=True)
+    elif c_list:
         filters &= Q(college__id__in=c_list)
 
     co_list = get_list(course_ids)
@@ -3363,7 +4969,14 @@ def export_trainer_reports_excel(request):
             filters &= Q(trainer__user__id__in=t_list)
 
         c_list = get_list(college_ids)
-        if c_list:
+        if request.user.is_authenticated and request.user.role != 'admin':
+            from college.permissions import get_user_college
+            user_college = get_user_college(request.user)
+            if user_college:
+                filters &= Q(college=user_college)
+            else:
+                filters &= Q(pk__isnull=True)
+        elif c_list:
             filters &= Q(college__id__in=c_list)
 
         co_list = get_list(course_ids)
@@ -3426,6 +5039,7 @@ def export_trainer_reports_excel(request):
         "Summary", "Submitted At"
     ]
     ws.append(headers)
+    table_header_row = ws.max_row
 
     for r in reports:
         trainer_name = (
@@ -3507,6 +5121,33 @@ def admin_edit_student(request, student_id):
     })
 
 
+def delete_student_user_permanently(user):
+    """Permanently delete a student's User record, clearing unmanaged compiler job FKs first."""
+    from django.db import connection, transaction
+
+    with transaction.atomic():
+        raw_ids = list(
+            StudentProfile.objects.filter(user=user).values_list("id", flat=True)
+        )
+        if raw_ids and "lms_compiler_compilerjob" in connection.introspection.table_names():
+            if connection.vendor == "postgresql":
+                params = [str(pid) for pid in raw_ids]
+                placeholders = ", ".join(["%s::uuid"] * len(params))
+            else:
+                params = []
+                for pid in raw_ids:
+                    params.append(str(pid))
+                    if hasattr(pid, "hex"):
+                        params.append(pid.hex)
+                placeholders = ", ".join(["%s"] * len(params))
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"DELETE FROM lms_compiler_compilerjob WHERE student_id IN ({placeholders})",
+                    params,
+                )
+        user.delete()
+
+
 @login_required
 @user_passes_test(is_admin)
 @require_POST
@@ -3514,7 +5155,7 @@ def admin_delete_student(request, student_id):
     student_profile = get_object_or_404(StudentProfile, id=student_id)
     user = student_profile.user
     name = user.get_full_name()
-    user.delete()
+    delete_student_user_permanently(user)
     messages.success(request, f"Student {name} has been deleted.")
     
     next_url = request.POST.get('next') or request.GET.get('next') or request.META.get('HTTP_REFERER')

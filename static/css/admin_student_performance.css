@@ -723,6 +723,11 @@ select:focus, button:focus, input[type="range"]:focus {
   background: #f8fafc;
   padding: 16px 24px;
   border-bottom: 1px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 .table-header-custom h3 {
   margin: 0;
@@ -1562,4 +1567,397 @@ select:focus, button:focus, input[type="range"]:focus {
   color: #475569;
   border: 1px solid #cbd5e1;
 }
+
+/* ============= Multi-Exam Comparison UI ============= */
+.btn-compare-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 22px;
+  border-radius: 8px;
+  border: 1.5px solid #090d0b;
+  background: #090d0b;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.95rem;
+  line-height: 1.25;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(9, 13, 11, 0.16);
+  transition: all 0.2s ease;
+}
+.btn-compare-add:hover:not(:disabled) {
+  background: #008037;
+  border-color: #008037;
+  color: #ffffff;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(0, 128, 55, 0.28);
+}
+.btn-compare-add:disabled {
+  opacity: 1;
+  background: #ffffff;
+  color: #090d0b;
+  border: 1.5px solid #334155;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  cursor: not-allowed;
+}
+body.dark-mode .btn-compare-add {
+  background: #008037;
+  border-color: #10b981;
+  color: #ffffff;
+}
+body.dark-mode .btn-compare-add:disabled {
+  opacity: 1;
+  background: #1e293b;
+  color: #f8fafc;
+  border-color: #64748b;
+}
+
+.table-status-badge.not-taken,
+.submission-badge.mode-not-taken {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+  font-weight: 700;
+}
+
+.table-status-badge.not-registered,
+.submission-badge.mode-not-registered {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+  font-weight: 700;
+}
+
+tr.highlight-not-taken {
+  background-color: rgba(245, 158, 11, 0.05) !important;
+}
+
+tr.highlight-not-registered {
+  background-color: rgba(148, 163, 184, 0.08) !important;
+}
+
+.compare-queue-bar {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.compare-queue-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.compare-queue-label {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+.compare-chips-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.compare-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #008037;
+  color: #0f172a;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.compare-chip-type {
+  font-size: 0.7rem;
+  color: #008037;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.compare-chip-remove {
+  background: transparent;
+  color: #dc2626;
+  border: none;
+  padding: 0 3px;
+  font-weight: 800;
+  font-size: 0.9rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.compare-queue-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.btn-compare-run,
+.btn-compare-excel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.btn-compare-run {
+  background: #008037;
+  color: #ffffff;
+  border: none;
+}
+.btn-compare-excel {
+  background: #0f172a;
+  color: #ffffff;
+  border: none;
+}
+.btn-compare-clear {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.comparison-section {
+  margin-top: 24px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-top: 4px solid #008037;
+  border-radius: 16px;
+  padding: 22px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+}
+.comparison-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.comparison-header h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  color: #0f172a;
+}
+.comparison-header p {
+  margin: 4px 0 0 0;
+  font-size: 0.85rem;
+  color: #64748b;
+}
+
+.compare-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.compare-kpi-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.compare-kpi-card span {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #64748b;
+}
+.compare-kpi-card strong {
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.compare-overview-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(360px, 1.4fr);
+  gap: 18px;
+}
+@media (max-width: 980px) {
+  .compare-overview-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.compare-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 16px;
+}
+.compare-card h4 {
+  margin: 0 0 12px 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+.compare-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.compare-matrix-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.compare-matrix-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.compare-input {
+  padding: 7px 11px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  font-size: 0.84rem;
+}
+.trend-pill {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+.trend-pill.improved { background: #dcfce7; color: #008037; }
+.trend-pill.declined { background: #fee2e2; color: #b91c1c; }
+.trend-pill.stable { background: #f1f5f9; color: #334155; }
+.trend-pill.single { background: #f8fafc; color: #64748b; }
+
+/* Selected & Single-Student Report Download Controls */
+.table-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.btn-admin-selected-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background: #008037;
+  color: #ffffff;
+  border: 1px solid #008037;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.2s, transform 0.15s;
+}
+.btn-admin-selected-download:hover:not(:disabled) {
+  background: #00662c;
+  transform: translateY(-1px);
+}
+.btn-admin-selected-download:disabled {
+  background: #e2e8f0;
+  border-color: #cbd5e1;
+  color: #64748b;
+  cursor: not-allowed;
+  transform: none;
+}
+.selected-count-pill {
+  background: rgba(255, 255, 255, 0.22);
+  color: inherit;
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+.btn-admin-selected-download:disabled .selected-count-pill {
+  background: #cbd5e1;
+  color: #334155;
+}
+.btn-admin-clear-selected {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 12px;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.btn-admin-clear-selected:hover {
+  background: #f1f5f9;
+}
+.col-select {
+  width: 40px;
+  text-align: center !important;
+}
+.student-select-cb {
+  width: 16px;
+  height: 16px;
+  accent-color: #008037;
+  cursor: pointer;
+  vertical-align: middle;
+}
+.results-table tbody tr.row-selected {
+  background-color: #ecfdf5 !important;
+}
+.action-btn-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.btn-single-student-download {
+  background: #ffffff;
+  color: #008037;
+  border: 1px solid #008037;
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.2s ease;
+}
+.btn-single-student-download:hover {
+  background: #008037;
+  color: #ffffff;
+}
+.btn-drawer-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  background: #008037;
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+.btn-drawer-download:hover {
+  background: #00662c;
+}
+
 

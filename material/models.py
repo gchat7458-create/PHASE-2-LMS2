@@ -5,28 +5,37 @@ from django.core.exceptions import ValidationError
 
 class Domain(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    domain_name = models.CharField(max_length=50, unique=True)
+    domain_name = models.CharField(max_length=50)
+    college = models.ForeignKey(College, on_delete=models.CASCADE, null=True, blank=True, related_name="domains")
+
+    class Meta:
+        unique_together = ('domain_name', 'college')
 
     def save(self, *args, **kwargs):
         self.domain_name = self.domain_name.strip().title()
         super().save(*args, **kwargs)
 
     def __str__(self):
+        if self.college:
+            return f"{self.domain_name} ({self.college.name})"
         return self.domain_name
 
 class SubDomain(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     domain = models.ForeignKey(Domain, on_delete=models.CASCADE, related_name="subdomains")
-    subdomain_name = models.CharField(max_length=100,unique=True)
+    subdomain_name = models.CharField(max_length=100)
+    college = models.ForeignKey(College, on_delete=models.CASCADE, null=True, blank=True, related_name="subdomains")
 
     class Meta:
-        unique_together = ('domain', 'subdomain_name')
+        unique_together = ('domain', 'subdomain_name', 'college')
 
     def save(self, *args, **kwargs):
         self.subdomain_name = self.subdomain_name.strip().title()
         super().save(*args, **kwargs)
 
     def __str__(self):
+        if self.college:
+            return f"{self.subdomain_name} ({self.domain.domain_name} - {self.college.name})"
         return f"{self.subdomain_name} ({self.domain.domain_name})"
 
 class Module(models.Model):
@@ -34,9 +43,10 @@ class Module(models.Model):
     module_name = models.CharField(max_length=100)
     domain = models.ForeignKey(Domain, on_delete=models.CASCADE)
     subdomain=models.ForeignKey(SubDomain,on_delete=models.SET_NULL,null=True,blank=True)
+    college = models.ForeignKey(College, on_delete=models.CASCADE, null=True, blank=True, related_name="modules")
 
     class Meta:
-        unique_together = ('module_name', 'domain','subdomain')
+        unique_together = ('module_name', 'domain','subdomain', 'college')
 
     def save(self, *args, **kwargs):
         self.module_name = self.module_name.strip().title()

@@ -3,15 +3,38 @@ from django.urls import path
 from . import views
 from .views import admin_registration
 from . import views as admin_views
+from . import control_panel_views
+from . import ai_question_views
 
 
 urlpatterns = [
+    # -------------------- SaaS Master Control Panel --------------------
+    path("admin/control-panel/", control_panel_views.control_panel_page, name="admin_control_panel"),
+    path("api/control-panel/features/<uuid:college_id>/", control_panel_views.api_get_college_features, name="cp_get_features"),
+    path("api/control-panel/features/<uuid:college_id>/update/", control_panel_views.api_update_college_features, name="cp_update_features"),
+    path("api/control-panel/college/<uuid:college_id>/subscription/", control_panel_views.api_toggle_college_subscription, name="cp_toggle_subscription"),
+    path("api/control-panel/admin/create/", control_panel_views.api_create_college_admin, name="cp_create_admin"),
+    path("api/control-panel/admin/delete/<uuid:user_id>/", control_panel_views.api_delete_college_admin, name="cp_delete_admin"),
+
+    # -------------------- AI Question Bank Engine --------------------
+    path("admin/ai-questions/", ai_question_views.admin_ai_questions_dashboard, name="admin_ai_questions"),
+    path("admin/ai-questions/list/", ai_question_views.admin_ai_questions_list_api, name="admin_ai_questions_list_api"),
+    path("admin/ai-questions/bulk-upload/", ai_question_views.admin_ai_questions_bulk_upload_api, name="admin_ai_questions_bulk_upload_api"),
+    path("admin/ai-questions/download-template/", ai_question_views.admin_ai_questions_download_template, name="admin_ai_questions_download_template"),
+    path("admin/ai-questions/seed/", ai_question_views.admin_ai_questions_seed_api, name="admin_ai_questions_seed_api"),
+    path("admin/ai-questions/delete/<uuid:question_id>/", ai_question_views.admin_ai_questions_delete_api, name="admin_ai_questions_delete_api"),
+    path("admin/ai-questions/clear-all/", ai_question_views.admin_ai_questions_clear_all_api, name="admin_ai_questions_clear_all_api"),
+
     # -------------------- Admin Dashboard & Main Pages --------------------
     path("admin/dashboard/", views.admin_dashboard_page, name="admin_dashboard"),
     path("admin/dashboard/stats/", views.admin_dashboard_stats_api, name="admin_dashboard_stats_api"),
+    path("admin/dashboard/tracker/", views.admin_dashboard_tracker_api, name="admin_dashboard_tracker_api"),
+    path("admin/dashboard/tracker/download/", views.admin_dashboard_tracker_download, name="admin_dashboard_tracker_download"),
+    path("admin/dashboard/tracker/resend-verification/", views.admin_dashboard_tracker_resend_verification, name="admin_dashboard_tracker_resend_verification"),
     path("admin/college/", views.college_html_page, name="admin_college"),
     path("admin/domain/", views.domain_module_page, name="admin_domain_page"),
     path("admin/register/", admin_registration, name="admin_registration"),
+    path("admin/register/student-template/", views.admin_download_student_template, name="admin_download_student_template"),
     path("admin/assessment/", views.admin_assessment_page, name="admin_assessment_page"),
     path("admin/materials/", views.admin_material_page, name="admin_material_page"),
     path("admin/trainer/", views.admin_trainer_page, name="admin_trainer"),
@@ -22,10 +45,16 @@ urlpatterns = [
     path("admin/api/performance/dropdowns/", views.admin_perf_dropdowns, name="admin_perf_dropdowns"),
     path("admin/api/performance/tests/", views.admin_perf_tests, name="admin_perf_tests"),
     path("admin/api/performance/results/", views.admin_perf_results, name="admin_perf_results"),
+    path("admin/api/performance/compare/", views.admin_perf_compare, name="admin_perf_compare"),
+    path("admin/api/performance/compare/download/", views.admin_perf_compare_download, name="admin_perf_compare_download"),
     path("admin/api/performance/result-detail/", views.admin_perf_result_detail, name="admin_perf_result_detail"),
     path("admin/api/performance/result-detail/pdf/", views.admin_perf_result_detail_pdf, name="admin_perf_result_detail_pdf"),
     path("admin/api/performance/download/", views.admin_perf_download, name="admin_perf_download"),
+<<<<<<< Updated upstream
     path("admin/api/performance/download-zip/", views.admin_perf_download_zip, name="admin_perf_download_zip"),
+=======
+    path("admin/api/performance/selected-download/", views.admin_perf_selected_students_download, name="admin_perf_selected_students_download"),
+>>>>>>> Stashed changes
 
     # -------------------- Student Resumes --------------------
     path("admin/student-resumes/", views.admin_student_resume_page, name="admin_student_resumes"),
@@ -35,10 +64,13 @@ urlpatterns = [
     path("admin/api/student-resumes/", admin_views.admin_student_resume_api, name="admin_student_resume_api"),
     path("admin/api/student-resumes/download-zip/", views.admin_student_resume_download_zip, name="admin_student_resume_download_zip"),
 
-    # -------------------- Trainer Management --------------------
+    # -------------------- Trainer & TPO Management --------------------
     path("admin/trainers/", views.admin_trainer_list, name="admin_trainer_list"),
     path("admin/trainers/<uuid:trainer_id>/delete/", views.admin_trainer_delete, name="admin_trainer_delete"),
     path("admin/trainers/<uuid:trainer_id>/download/", views.admin_trainer_download_profile, name="admin_trainer_download_profile"),
+    path("admin/tpos/", views.admin_tpo_list, name="admin_tpo_list"),
+    path("admin/tpos/<uuid:tpo_id>/delete/", views.admin_tpo_delete, name="admin_tpo_delete"),
+    path("admin/staff/resend-verification/", views.admin_staff_resend_verification, name="admin_staff_resend_verification"),
    
    # ------------------------ Attendance Management ------------------------
    path("admin/attendance/", views.admin_attendance_page, name="admin_attendance_page"),

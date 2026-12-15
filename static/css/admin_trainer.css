@@ -145,15 +145,17 @@ body {
 .search-actions-bar {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 12px;
+    width: 100%;
 }
 
 .search-wrapper {
     position: relative;
     display: flex;
     align-items: center;
-    max-width: 380px;
-    width: 100%;
+    flex: 1 1 260px;
+    min-width: 220px;
 }
 
 .search-icon {
@@ -419,11 +421,14 @@ body {
 }
 
 /* ==========================================================
-   TRAINER LIST TABLE VIEW
+   TRAINER & TPO LIST TABLE VIEW
    ========================================================== */
 
 .table-card {
-    padding: 0;
+    padding: 0 !important;
+    border: 1.5px solid #000000;
+    border-radius: 16px;
+    overflow: hidden;
 }
 
 .table-scroll-wrapper {
@@ -431,29 +436,39 @@ body {
     overflow-x: auto;
 }
 
-#trainerTable {
-    width: 100%;
+#trainerTable,
+#tpoTable {
+    width: 100% !important;
     border-collapse: collapse;
     text-align: left;
+    margin: 0 !important;
 }
 
-#trainerTable th {
-    background: #f8fafc;
-    color: var(--text-muted);
+#trainerTable th,
+#tpoTable th {
+    background: #008037 !important;
+    color: #ffffff !important;
     font-size: 12px;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.5px;
-    padding: 16px;
-    border-bottom: 1.5px solid var(--border-color);
+    padding: 14px 16px !important;
+    border-bottom: 2px solid #000000;
+    white-space: nowrap;
 }
 
-#trainerTable td {
-    padding: 16px;
-    font-size: 14px;
-    border-bottom: 1px solid var(--border-color);
+#trainerTable td,
+#tpoTable td {
+    padding: 14px 16px !important;
+    font-size: 13.5px;
+    border-bottom: 1px solid #e2e8f0;
     color: var(--text-dark);
     vertical-align: middle;
+}
+
+#trainerTable tbody tr:last-child td,
+#tpoTable tbody tr:last-child td {
+    border-bottom: none;
 }
 
 .hover-row-effect {
@@ -468,7 +483,8 @@ body {
     font-weight: 700;
 }
 
-#trainerTable .text-tag {
+#trainerTable .text-tag,
+#tpoTable .text-tag {
     margin-right: 4px;
     margin-bottom: 4px;
     display: inline-block;
@@ -693,4 +709,169 @@ body {
     background-color: #f1f5f9 !important;
     color: #475569 !important;
     border: 1.5px solid var(--border-color) !important;
+}
+
+/* ==========================================================
+   ROLE SWITCHER (TRAINERS VS TPOS) & AUTH STATUS TELEMETRY
+   ========================================================== */
+
+.role-switch-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px;
+    border-radius: 14px;
+    background: #ffffff;
+    border: 1.5px solid #000000;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.06);
+}
+
+.role-switch-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 18px;
+    border-radius: 10px;
+    border: none;
+    background: transparent;
+    color: #000000;
+    font-family: "Century Gothic";
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.role-switch-btn:hover:not(.active-role) {
+    background: #f1f5f9;
+    color: #008037;
+}
+
+.role-switch-btn.active-role {
+    background: #008037;
+    color: #ffffff;
+    box-shadow: 0 4px 12px rgba(0, 128, 55, 0.25);
+}
+
+.auth-filter-select {
+    max-width: 215px;
+    min-width: 175px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.auth-status-panel {
+    width: 100%;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    padding: 10px 12px;
+    margin-bottom: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    text-align: left;
+    box-sizing: border-box;
+}
+
+.auth-status-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+}
+
+.auth-status-lbl {
+    font-weight: 700;
+    color: #334155;
+    text-transform: uppercase;
+    font-size: 10.5px;
+    letter-spacing: 0.4px;
+}
+
+.auth-status-sub {
+    font-size: 11px;
+    color: #475569;
+    font-weight: 600;
+}
+
+.status-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.status-pill.pill-verified {
+    background: #dcfce7;
+    color: #008037;
+    border: 1px solid rgba(0, 128, 55, 0.3);
+}
+
+.status-pill.pill-pending {
+    background: #fef3c7;
+    color: #92400e;
+    border: 1px solid rgba(217, 119, 6, 0.35);
+}
+
+.status-pill.pill-failed {
+    background: #fee2e2;
+    color: #b91c1c;
+    border: 1px solid rgba(220, 38, 38, 0.35);
+}
+
+.trainer-card-footer {
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.btn-resend-email {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    border: 1.5px solid #008037 !important;
+    background: #008037 !important;
+    color: #ffffff !important;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.btn-resend-email:hover:not(:disabled) {
+    background: #000000 !important;
+    border-color: #000000 !important;
+    color: #ffffff !important;
+}
+
+.btn-resend-email:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+
+.tpo-college-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: #000000;
+    color: #ffffff;
+    font-size: 11.5px;
+    font-weight: 700;
+    margin-bottom: 12px;
+}
+
+.card-action-btns {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: center;
 }

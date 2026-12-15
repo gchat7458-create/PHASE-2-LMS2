@@ -40,13 +40,34 @@ DEBUG = env.bool('DEBUG', default=False)
 
 ALLOWED_HOSTS = env.list(
     'ALLOWED_HOSTS',
-    default=['127.0.0.1', 'localhost', '.ngrok-free.dev', '.ngrok.io', '.ngrok.app'],
+    default=[
+        '127.0.0.1',
+        'localhost',
+        'lms.atomshaale.com',
+        'www.lms.atomshaale.com',
+        '.atomshaale.com',
+        '.ngrok-free.dev',
+        '.ngrok.io',
+        '.ngrok.app',
+    ],
 )
 
 CSRF_TRUSTED_ORIGINS = env.list(
     'CSRF_TRUSTED_ORIGINS',
-    default=['https://*.ngrok-free.dev', 'https://*.ngrok.io', 'https://*.ngrok.app'],
+    default=[
+        'https://lms.atomshaale.com',
+        'https://www.lms.atomshaale.com',
+        'http://lms.atomshaale.com',
+        'http://www.lms.atomshaale.com',
+        'https://*.atomshaale.com',
+        'https://*.ngrok-free.dev',
+        'https://*.ngrok.io',
+        'https://*.ngrok.app',
+    ],
 )
+
+# Optional: set PREPEND_WWW=True in .env if you want to force-redirect lms.atomshaale.com -> www.lms.atomshaale.com
+PREPEND_WWW = env.bool('PREPEND_WWW', default=False)
 # Application definition
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -61,8 +82,8 @@ INSTALLED_APPS = [
     'material',
     'student',
     'tpo',
-    'trainer',
     'exam',
+    'trainer',
     'practicetest',
     'csp',
     'company_prep',
@@ -81,6 +102,7 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     "csp.middleware.CSPMiddleware",
     "atomm_lms.middleware.CSPFrameAllowMiddleware",
+    "college.middleware.InstitutionSubscriptionMiddleware",  # Block paused / expired institution users
     "student.middleware.StudentAccessMiddleware",  # Block paused student groups
 ]
 
@@ -97,7 +119,11 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+<<<<<<< Updated upstream
                 'django.template.context_processors.csrf',
+=======
+                'college.context_processors.college_features',
+>>>>>>> Stashed changes
             ],
         },
     },
@@ -141,10 +167,10 @@ else:
     }
 
 RATELIMIT_FAIL_OPEN = env.bool('RATELIMIT_FAIL_OPEN', default=False)
-LOGIN_IP_RATE = env('LOGIN_IP_RATE', default='100/10m')
-LOGIN_EMAIL_RATE = env('LOGIN_EMAIL_RATE', default='10/10m')
-PASSWORD_RESET_IP_RATE = env('PASSWORD_RESET_IP_RATE', default='10/h')
-PASSWORD_RESET_EMAIL_RATE = env('PASSWORD_RESET_EMAIL_RATE', default='10/h')
+LOGIN_IP_RATE = env('LOGIN_IP_RATE', default='10000/h')
+LOGIN_EMAIL_RATE = env('LOGIN_EMAIL_RATE', default='10000/h')
+PASSWORD_RESET_IP_RATE = env('PASSWORD_RESET_IP_RATE', default='10000/h')
+PASSWORD_RESET_EMAIL_RATE = env('PASSWORD_RESET_EMAIL_RATE', default='10000/h')
 COMPILER_RATE = env('COMPILER_RATE', default='10/m')
 COMPILER_MAX_CONCURRENT = env.int('COMPILER_MAX_CONCURRENT', default=8)
 COMPILER_RETRY_AFTER = env.int('COMPILER_RETRY_AFTER', default=5)
@@ -167,6 +193,7 @@ CELERY_TASK_TIME_LIMIT = env.int('CELERY_TASK_TIME_LIMIT', default=40)
 CELERY_TASK_SOFT_TIME_LIMIT = env.int('CELERY_TASK_SOFT_TIME_LIMIT', default=35)
 CELERY_TASK_ROUTES = {
     'exam.compiler_tasks.execute_compiler_job': {'queue': 'compiler_queue'},
+    'users.tasks.send_custom_email_task': {'queue': 'email_queue'},
 }
 # Password validation
 # https://docs.djangoproject.com/en/5.1/ref/settings/#auth-password-validators
@@ -215,24 +242,37 @@ STATIC_ROOT = BASE_DIR / "staticfiles"  # Directory where static files will be c
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-#for development using default email
-EMAIL_BACKEND = env(
-    'EMAIL_BACKEND',
-    default='django.core.mail.backends.console.EmailBackend' if DEBUG else 'django.core.mail.backends.smtp.EmailBackend',
-)
-EMAIL_HOST = env('EMAIL_HOST', default='')
+# --------------------------------------------------------------------
+#  Email Configuration (SMTP with SES / Gmail Support)
+# --------------------------------------------------------------------
+EMAIL_HOST = env('EMAIL_HOST', default=env('SES_SMTP_HOST', default=''))
 EMAIL_PORT = env.int('EMAIL_PORT', default=587)
-EMAIL_HOST_USER = env('EMAIL_HOST_USER', default='')
-EMAIL_HOST_PASSWORD = env('EMAIL_HOST_PASSWORD', default='')
-EMAIL_USE_TLS = env.bool('EMAIL_USE_TLS', default=False)
-EMAIL_USE_SSL = env.bool('EMAIL_USE_SSL', default=False)
+EMAIL_HOST_USER = env('EMAIL_HOST_USER', default=env('SES_SMTP_USERNAME', default=''))
+EMAIL_HOST_PASSWORD = env('EMAIL_HOST_PASSWORD', default=env('SES_SMTP_PASSWORD', default=''))
+EMAIL_USE_TLS = env.bool('EMAIL_USE_TLS', default=(EMAIL_PORT == 587))
+EMAIL_USE_SSL = env.bool('EMAIL_USE_SSL', default=(EMAIL_PORT == 465))
 EMAIL_TIMEOUT = env.int('EMAIL_TIMEOUT', default=20)
 DEFAULT_FROM_EMAIL = env(
     'DEFAULT_FROM_EMAIL',
+<<<<<<< Updated upstream
     default='webmaster@localhost' if DEBUG else '',
+=======
+    default=env(
+        'SES_FROM_EMAIL',
+        default=EMAIL_HOST_USER if ('@' in EMAIL_HOST_USER) else 'noreply@atomshaale.com',
+    ),
+>>>>>>> Stashed changes
 )
-VERIFICATION_RESEND_IP_RATE = env('VERIFICATION_RESEND_IP_RATE', default='10/h')
-VERIFICATION_RESEND_EMAIL_RATE = env('VERIFICATION_RESEND_EMAIL_RATE', default='3/h')
+
+_has_smtp_config = bool(EMAIL_HOST)
+EMAIL_BACKEND = env(
+    'EMAIL_BACKEND',
+    default='django.core.mail.backends.smtp.EmailBackend' if _has_smtp_config else (
+        'django.core.mail.backends.console.EmailBackend' if DEBUG else 'django.core.mail.backends.smtp.EmailBackend'
+    ),
+)
+VERIFICATION_RESEND_IP_RATE = env('VERIFICATION_RESEND_IP_RATE', default='10000/h')
+VERIFICATION_RESEND_EMAIL_RATE = env('VERIFICATION_RESEND_EMAIL_RATE', default='10000/h')
 PASSWORD_RESET_TIMEOUT = env.int('PASSWORD_RESET_TIMEOUT', default=86400)
 if PASSWORD_RESET_TIMEOUT <= 0:
     raise ImproperlyConfigured('PASSWORD_RESET_TIMEOUT must be greater than zero.')
