@@ -1,6 +1,7 @@
 #admin_panel/views.py
 import re
 import json
+from college.permissions import feature_required
 from django.views.decorators.http import require_http_methods
 from django.shortcuts import render,redirect
 from django.contrib.auth.decorators import login_required, user_passes_test
@@ -21,6 +22,8 @@ from collections import defaultdict
 from practicetest.models import PracticeTest, PracticeQuestion, PracticeResult, ScheduledPracticeTest
 from exam.models import Exam, ExamQuestion, ExamResult, ScheduledExam
 from pre_assessment.models import PreAssessmentExam
+from assessments.models import InterviewAssignment
+from college.permissions import get_user_college
 from college.forms import CollegeForm
 from college.models import College,Course,Section
 from material.models import Domain,SubDomain,Module
@@ -176,32 +179,72 @@ def _topic_analysis_for_exam_result(result, question_meta):
     return {"text": " ; ".join(chunks), "topics": topics}
 
 
-def is_admin(user):
+def is_super_admin(user):
     return user.is_authenticated and user.role == 'admin'
 
+def is_admin(user):
+    return user.is_authenticated and user.role in ('admin', 'college_admin', 'faculty')
 
-def _build_admin_dashboard_stats():
+
+def _build_admin_dashboard_stats(request=None):
     today = datetime.today().date()
+    from college.permissions import get_user_college
+    user_col = get_user_college(request.user) if request and request.user.is_authenticated and request.user.role in ('college_admin', 'faculty') else None
+
+    if user_col:
+        students_count = StudentProfile.objects.filter(college=user_col).count()
+        colleges_count = 1
+        active_colleges_count = 1 if user_col.is_active else 0
+        courses_count = Course.objects.filter(college_courses__college=user_col).count()
+        sections_count = Section.objects.filter(studentprofile__college=user_col).distinct().count()
+        trainers_count = TrainerProfile.objects.filter(Q(college=user_col) | Q(college__isnull=True)).count()
+        exams_count = Exam.objects.filter(
+            Q(created_by=request.user) |
+            Q(created_by__college_admin_profile__college=user_col) |
+            Q(created_by__faculty_profile__college=user_col) |
+            Q(schedules__college=user_col)
+        ).distinct().count()
+        scheduled_exams_count = ScheduledExam.objects.filter(college=user_col).count()
+        sessions_count = SessionSchedule.objects.filter(college=user_col).count()
+        today_sessions_count = SessionSchedule.objects.filter(college=user_col, date=today).count()
+        feedback_count = SessionTrainerFeedback.objects.filter(session__college=user_col).count()
+        domains_count = Domain.objects.count()
+        subdomains_count = SubDomain.objects.count()
+    else:
+        students_count = StudentProfile.objects.count()
+        colleges_count = College.objects.count()
+        active_colleges_count = College.objects.filter(is_active=True).count()
+        courses_count = Course.objects.count()
+        sections_count = Section.objects.count()
+        trainers_count = TrainerProfile.objects.count()
+        domains_count = Domain.objects.count()
+        subdomains_count = SubDomain.objects.count()
+        exams_count = Exam.objects.count()
+        scheduled_exams_count = ScheduledExam.objects.count()
+        sessions_count = SessionSchedule.objects.count()
+        today_sessions_count = SessionSchedule.objects.filter(date=today).count()
+        feedback_count = SessionTrainerFeedback.objects.count()
+
     return {
-        "students": StudentProfile.objects.count(),
-        "colleges": College.objects.count(),
-        "active_colleges": College.objects.filter(is_active=True).count(),
-        "courses": Course.objects.count(),
-        "sections": Section.objects.count(),
-        "trainers": TrainerProfile.objects.count(),
-        "domains": Domain.objects.count(),
-        "subdomains": SubDomain.objects.count(),
-        "exams": Exam.objects.count(),
-        "scheduled_exams": ScheduledExam.objects.count(),
-        "sessions": SessionSchedule.objects.count(),
-        "today_sessions": SessionSchedule.objects.filter(date=today).count(),
-        "feedback_entries": StudentFeedback.objects.count(),
+        "students": students_count,
+        "colleges": colleges_count,
+        "active_colleges": active_colleges_count,
+        "courses": courses_count,
+        "sections": sections_count,
+        "trainers": trainers_count,
+        "domains": domains_count,
+        "subdomains": subdomains_count,
+        "exams": exams_count,
+        "scheduled_exams": scheduled_exams_count,
+        "sessions": sessions_count,
+        "today_sessions": today_sessions_count,
+        "feedback_entries": feedback_count,
     }
 
 @login_required
 @user_passes_test(is_admin)
 def admin_dashboard_page(request):
-    stats = _build_admin_dashboard_stats()
+    stats = _build_admin_dashboard_stats(request)
 
     return render(request, 'admin_dashboard.html', {
         'stats': stats,
@@ -213,7 +256,7 @@ def admin_dashboard_page(request):
 @require_GET
 def admin_dashboard_stats_api(request):
     return JsonResponse({
-        "stats": _build_admin_dashboard_stats(),
+        "stats": _build_admin_dashboard_stats(request),
         "updated_at": datetime.now().strftime("%H:%M:%S"),
     })
 
@@ -229,21 +272,221 @@ def admin_trainer_view_page(request):
 
 @login_required
 @user_passes_test(is_admin)
+@feature_required('enable_exams', 'Online Exams & Assessments')
 def admin_assessment_page(request):
     return render(request, 'admin_assessment.html')
 
+
+def _admin_assessment_college(request):
+    if request.user.role in ('college_admin', 'faculty'):
+        return get_user_college(request.user)
+    college_id = request.GET.get('college') or request.POST.get('college')
+    if college_id:
+        return College.objects.filter(pk=college_id, is_active=True).first()
+    return None
+
+
+def _admin_assessment_assignment_queryset(request):
+    college = _admin_assessment_college(request)
+    if college:
+        return InterviewAssignment.objects.filter(college=college)
+    if request.user.role == 'admin':
+        return InterviewAssignment.objects.all()
+    return InterviewAssignment.objects.none()
+
+
+def _admin_assessment_students(college):
+    if not college:
+        return []
+    from django.contrib.auth import get_user_model
+    users = get_user_model().objects.filter(
+        role='student',
+        is_active=True,
+        studentprofile__college=college,
+        studentprofile__is_current=True,
+    ).distinct().order_by('first_name', 'last_name', 'email')
+    return [
+        {
+            'id': str(user.pk),
+            'name': user.get_full_name() or user.email,
+            'email': user.email,
+        }
+        for user in users
+    ]
+
+
 @login_required
 @user_passes_test(is_admin)
+@require_http_methods(["GET", "POST"])
+def admin_ai_interviews_api(request):
+    if request.method == 'GET':
+        college = _admin_assessment_college(request)
+        qs = _admin_assessment_assignment_queryset(request).select_related(
+            'college'
+        ).prefetch_related('students').order_by('-created_at')
+        assignments = []
+        for assignment in qs:
+            assignments.append({
+                'id': assignment.pk,
+                'title': assignment.title,
+                'role': assignment.role,
+                'job_description': assignment.job_description,
+                'question_limit': assignment.question_limit,
+                'is_active': assignment.is_active,
+                'college_id': str(assignment.college_id) if assignment.college_id else '',
+                'college_name': assignment.college.name if assignment.college else '',
+                'student_ids': [str(user.pk) for user in assignment.students.all()],
+                'student_count': assignment.students.count(),
+                'session_count': assignment.sessions.count(),
+                'monitor_url': f"/prepwise/manage/interviews/{assignment.pk}/monitor/",
+                'edit_url': f"/prepwise/manage/interviews/{assignment.pk}/edit/",
+                'delete_url': f"/prepwise/manage/interviews/{assignment.pk}/delete/",
+            })
+        colleges = College.objects.filter(is_active=True).order_by('name')
+        if request.user.role in ('college_admin', 'faculty'):
+            user_college = get_user_college(request.user)
+            colleges = College.objects.filter(pk=user_college.pk) if user_college else College.objects.none()
+        return JsonResponse({
+            'assignments': assignments,
+            'colleges': [{'id': str(item.pk), 'name': item.name} for item in colleges],
+            'students': _admin_assessment_students(college or (colleges.first() if request.user.role == 'admin' else None)),
+        })
+
+    data = request.POST
+    if request.content_type and 'application/json' in request.content_type:
+        data = json.loads(request.body or '{}')
+    title = str(data.get('title', '')).strip()
+    role_name = str(data.get('role', '')).strip()
+    job_description = str(data.get('job_description', '')).strip()
+    college_id = str(data.get('college_id', '')).strip()
+    try:
+        question_limit = int(data.get('question_limit', 6))
+    except (TypeError, ValueError):
+        question_limit = 0
+    if not title or len(title) > 160:
+        return JsonResponse({'status': 'error', 'message': 'Enter an interview title.'}, status=400)
+    if not role_name or len(role_name) > 160:
+        return JsonResponse({'status': 'error', 'message': 'Enter a role title.'}, status=400)
+    if not job_description or len(job_description) > 12000:
+        return JsonResponse({'status': 'error', 'message': 'Enter a job description of 1–12,000 characters.'}, status=400)
+    if not 1 <= question_limit <= 20:
+        return JsonResponse({'status': 'error', 'message': 'Choose between 1 and 20 questions.'}, status=400)
+
+    college = None
+    if request.user.role in ('college_admin', 'faculty'):
+        college = get_user_college(request.user)
+    elif college_id:
+        college = College.objects.filter(pk=college_id, is_active=True).first()
+    if not college:
+        return JsonResponse({'status': 'error', 'message': 'Select a college.'}, status=400)
+
+    assignment = InterviewAssignment.objects.create(
+        college=college,
+        title=title,
+        role=role_name,
+        job_description=job_description,
+        question_limit=question_limit,
+        is_active=True,
+    )
+    raw_student_ids = data.get('student_ids', [])
+    if isinstance(raw_student_ids, str):
+        raw_student_ids = [item.strip() for item in raw_student_ids.split(',') if item.strip()]
+    from django.contrib.auth import get_user_model
+    students = get_user_model().objects.filter(
+        pk__in=raw_student_ids,
+        role='student',
+        is_active=True,
+        studentprofile__college=college,
+        studentprofile__is_current=True,
+    ).distinct()
+    assignment.students.set(students)
+    return JsonResponse({
+        'status': 'success',
+        'message': f'"{assignment.title}" was created with {students.count()} student(s).',
+        'assignment': {
+            'id': assignment.pk,
+            'title': assignment.title,
+            'monitor_url': f"/prepwise/manage/interviews/{assignment.pk}/monitor/",
+        },
+    })
+
+
+@login_required
+@user_passes_test(is_admin)
+@require_http_methods(["GET", "POST", "DELETE"])
+def admin_ai_interview_detail_api(request, assignment_id):
+    college = _admin_assessment_college(request)
+    qs = _admin_assessment_assignment_queryset(request)
+    assignment = qs.filter(pk=assignment_id).first()
+    if not assignment:
+        return JsonResponse({'status': 'error', 'message': 'Interview assignment not found.'}, status=404)
+
+    if request.method == 'DELETE':
+        title = assignment.title
+        session_count = assignment.sessions.count()
+        assignment.sessions.update(assignment_title_snapshot=title)
+        assignment.delete()
+        return JsonResponse({
+            'status': 'success',
+            'message': f'"{title}" was deleted. {session_count} interview session(s) were kept.',
+        })
+
+    data = request.POST
+    if request.content_type and 'application/json' in request.content_type:
+        data = json.loads(request.body or '{}')
+    title = str(data.get('title', assignment.title)).strip()
+    role_name = str(data.get('role', assignment.role)).strip()
+    job_description = str(data.get('job_description', assignment.job_description)).strip()
+    try:
+        question_limit = int(data.get('question_limit', assignment.question_limit))
+    except (TypeError, ValueError):
+        question_limit = 0
+    if not title or len(title) > 160:
+        return JsonResponse({'status': 'error', 'message': 'Enter an interview title.'}, status=400)
+    if not role_name or len(role_name) > 160:
+        return JsonResponse({'status': 'error', 'message': 'Enter a role title.'}, status=400)
+    if not job_description or len(job_description) > 12000:
+        return JsonResponse({'status': 'error', 'message': 'Enter a job description of 1–12,000 characters.'}, status=400)
+    if not 1 <= question_limit <= 20:
+        return JsonResponse({'status': 'error', 'message': 'Choose between 1 and 20 questions.'}, status=400)
+
+    assignment.title = title
+    assignment.role = role_name
+    assignment.job_description = job_description
+    assignment.question_limit = question_limit
+    if 'is_active' in data:
+        assignment.is_active = data.get('is_active') in (True, 'true', 'True', 1, '1')
+    assignment.save(update_fields=['title', 'role', 'job_description', 'question_limit', 'is_active'])
+    if 'student_ids' in data:
+        raw_student_ids = data.get('student_ids') or []
+        if isinstance(raw_student_ids, str):
+            raw_student_ids = [item.strip() for item in raw_student_ids.split(',') if item.strip()]
+        from django.contrib.auth import get_user_model
+        students = get_user_model().objects.filter(
+            pk__in=raw_student_ids,
+            role='student',
+            is_active=True,
+            studentprofile__college=assignment.college,
+            studentprofile__is_current=True,
+        ).distinct()
+        assignment.students.set(students)
+    return JsonResponse({'status': 'success', 'message': f'"{assignment.title}" was updated.'})
+
+@login_required
+@user_passes_test(is_admin)
+@feature_required('enable_practice_tests', 'Practice Tests')
 def admin_question_bank_page(request):
     return render(request, 'admin_practice_test.html')
 
 @login_required
 @user_passes_test(is_admin)
+@feature_required('enable_materials', 'Course Materials & Modules')
 def admin_material_page(request):
     return render(request,'admin_material.html')
 
 @login_required
 @user_passes_test(is_admin)
+@feature_required('enable_trainer_sessions', 'Trainer Scheduling & Reports')
 def admin_trainer_page(request):
     return render(request, "admin_trainer.html")
 
@@ -254,6 +497,7 @@ def admin_student_performance_page(request):
 
 @login_required
 @user_passes_test(is_admin)
+@feature_required('enable_resumes', 'Resume Builder & Analyzer')
 def admin_student_resume_page(request):
     return render(request, 'admin_student_resume.html')
 
@@ -264,6 +508,7 @@ def admin_schedule_page(request):
 
 @login_required
 @user_passes_test(is_admin)
+@feature_required('enable_attendance', 'Attendance Tracking')
 def admin_attendance_page(request):
     return render(request, 'admin_attendance.html')
 
@@ -274,14 +519,16 @@ def admin_feedback_page(request):
 
 @login_required
 @user_passes_test(is_admin)
+@feature_required('enable_trainer_sessions', 'Trainer Scheduling & Reports')
 def admin_trainer_reports_page(request):
     return render(request, "admin_trainer_reports.html")
 
 
 @login_required
-@user_passes_test(is_admin)
 def college_html_page(request):
-    # change ordering to alphabetical for nicer UX; if you prefer newest first use '-created_at'
+    if request.user.role != 'admin':
+        messages.warning(request, "Managing multiple institutions is restricted to platform administrators.")
+        return redirect('college_admin_dashboard')
     colleges = College.objects.order_by('name')
     courses = Course.objects.order_by('name')
     sections = Section.objects.order_by('name')
@@ -294,16 +541,41 @@ def college_html_page(request):
 @login_required
 @user_passes_test(is_admin)
 def domain_module_page(request):
-    
-    return render (request,'domain_module.html' , {
-    'domains': Domain.objects.all(),
-    'subdomains': SubDomain.objects.select_related('domain'),
-    'modules': Module.objects.select_related('domain', 'subdomain')
-})
+    from college.permissions import get_user_college, get_user_feature_access
+    user_college = None
+    if request.user.role in ('college_admin', 'faculty'):
+        user_college = get_user_college(request.user)
+        feature_access = get_user_feature_access(request.user)
+        if not feature_access or not getattr(feature_access, 'enable_materials', True) or not getattr(feature_access, 'is_active', True) or getattr(feature_access, 'is_expired', False):
+            messages.error(request, "Domain & Module management access has not been granted to your institution.")
+            return redirect('college_admin_dashboard' if request.user.role == 'college_admin' else 'faculty_dashboard')
+
+    all_colleges = None
+    if request.user.role == 'admin':
+        all_colleges = College.objects.filter(is_active=True).order_by('name')
+
+    if user_college:
+        domains_qs = Domain.objects.filter(Q(college=user_college) | Q(college__isnull=True)).order_by('domain_name')
+        subdomains_qs = SubDomain.objects.filter(Q(college=user_college) | Q(college__isnull=True)).select_related('domain').order_by('subdomain_name')
+        modules_qs = Module.objects.filter(Q(college=user_college) | Q(college__isnull=True)).select_related('domain', 'subdomain').order_by('module_name')
+    else:
+        domains_qs = Domain.objects.all().order_by('domain_name')
+        subdomains_qs = SubDomain.objects.select_related('domain').order_by('subdomain_name')
+        modules_qs = Module.objects.select_related('domain', 'subdomain').order_by('module_name')
+
+    return render(request, 'domain_module.html', {
+        'domains': domains_qs,
+        'subdomains': subdomains_qs,
+        'modules': modules_qs,
+        'user_college': user_college,
+        'all_colleges': all_colleges,
+    })
 
 @login_required
 @user_passes_test(is_admin)
 def admin_registration(request):
+    if request.user.role == 'college_admin':
+        return redirect('college_admin_dashboard')
     student_form = StudentRegistrationForm()
     bulk_form    = BulkStudentUploadForm()
     trainer_form = TrainerRegistrationForm()
@@ -389,11 +661,19 @@ def admin_perf_dropdowns(request):
     Returns colleges, courses, and year options.
     Optionally filter courses by ?college=<uuid> if the Course model supports it.
     """
-    college_qs = College.objects.all().order_by("name")
+    from college.permissions import get_user_college
+    user_col = get_user_college(request.user) if request.user.role in ('college_admin', 'faculty') else None
+    if user_col:
+        college_qs = College.objects.filter(pk=user_col.pk)
+    else:
+        college_qs = College.objects.all().order_by("name")
+
     colleges = [{"id": str(c.id), "name": c.name} for c in college_qs]
 
     course_qs = Course.objects.all().order_by("name")
     college_id = request.GET.get("college")
+    if not college_id and user_col and colleges:
+        college_id = colleges[0]['id']
 
     if college_id:
         course_qs = course_qs.filter(college_courses__college_id=college_id)
@@ -414,6 +694,11 @@ def admin_perf_tests(request):
     """
     ttype = request.GET.get("type")
     college_id = request.GET.get("college")
+    if request.user.role in ('college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+        if user_col:
+            college_id = str(user_col.id)
     course_raw = request.GET.get("course")
     year_raw = request.GET.get("year", "")
     semester_raw = request.GET.get("semester", "")
@@ -499,6 +784,11 @@ def admin_perf_results(request):
     """
     ttype = request.GET.get("type")
     college_id = request.GET.get("college")
+    if request.user.role in ('college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+        if user_col:
+            college_id = str(user_col.id)
     course_raw = request.GET.get("course", "")
     year_raw = request.GET.get("year", "")
     semester_raw = request.GET.get("semester", "")
@@ -532,8 +822,8 @@ def admin_perf_results(request):
             sched = sched.filter(semester__in=semester_ids)
         sched = sched.values_list("practice_test_id", flat=True)
 
-        if test_id:
-            sched = sched.filter(id=test_id) if isinstance(sched, list) else [test_id]
+        if test_id and test_id.strip() and test_id.strip() not in ("all", "undefined", "null"):
+            sched = [test_id.strip()]
 
         test_ids = list(set(sched))
         if not test_ids:
@@ -552,7 +842,27 @@ def admin_perf_results(request):
         if semester_ids:
             qs = qs.filter(student__semester__in=semester_ids)
         if section_names:
-            qs = qs.filter(student__section__name__in=section_names)
+            include_none = any(s.lower() in ("none", "n/a", "null", "unassigned", "no section") for s in section_names)
+            named_sections = [s for s in section_names if s.lower() not in ("none", "n/a", "null", "unassigned", "no section")]
+            from college.models import Section
+            all_college_sections = set(Section.objects.filter(
+                college_course_sections__college_course__college_id=college_id,
+                college_course_sections__college_course__course_id__in=course_ids
+            ).values_list("name", flat=True))
+            is_all_sections = all_college_sections and set(named_sections).issuperset(all_college_sections)
+            if is_all_sections or include_none:
+                qs = qs.filter(Q(student__section__name__in=named_sections) | Q(student__section__isnull=True))
+            elif named_sections:
+                courses_without_sections = Course.objects.filter(
+                    id__in=course_ids
+                ).exclude(
+                    college_courses__college_course_sections__isnull=False,
+                    college_courses__college_id=college_id
+                ).values_list("id", flat=True)
+                qs = qs.filter(
+                    Q(student__section__name__in=named_sections) | 
+                    Q(student__course_id__in=courses_without_sections, student__section__isnull=True)
+                )
             
         qs = (
             qs
@@ -634,8 +944,8 @@ def admin_perf_results(request):
             sched = sched.filter(semester__in=semester_ids)
         sched = sched.values_list("exam_id", flat=True)
 
-        if test_id:
-            sched = sched.filter(id=test_id) if isinstance(sched, list) else [test_id]
+        if test_id and test_id.strip() and test_id.strip() not in ("all", "undefined", "null"):
+            sched = [test_id.strip()]
 
         test_ids = list(set(sched))
         if not test_ids:
@@ -653,7 +963,27 @@ def admin_perf_results(request):
         if semester_ids:
             qs = qs.filter(student__semester__in=semester_ids)
         if section_names:
-            qs = qs.filter(student__section__name__in=section_names)
+            include_none = any(s.lower() in ("none", "n/a", "null", "unassigned", "no section") for s in section_names)
+            named_sections = [s for s in section_names if s.lower() not in ("none", "n/a", "null", "unassigned", "no section")]
+            from college.models import Section
+            all_college_sections = set(Section.objects.filter(
+                college_course_sections__college_course__college_id=college_id,
+                college_course_sections__college_course__course_id__in=course_ids
+            ).values_list("name", flat=True))
+            is_all_sections = all_college_sections and set(named_sections).issuperset(all_college_sections)
+            if is_all_sections or include_none:
+                qs = qs.filter(Q(student__section__name__in=named_sections) | Q(student__section__isnull=True))
+            elif named_sections:
+                courses_without_sections = Course.objects.filter(
+                    id__in=course_ids
+                ).exclude(
+                    college_courses__college_course_sections__isnull=False,
+                    college_courses__college_id=college_id
+                ).values_list("id", flat=True)
+                qs = qs.filter(
+                    Q(student__section__name__in=named_sections) | 
+                    Q(student__course_id__in=courses_without_sections, student__section__isnull=True)
+                )
             
         qs = (
             qs
@@ -996,7 +1326,7 @@ def admin_perf_results(request):
 
 
 def is_admin_or_tpo(user):
-    return user.is_authenticated and user.role in ('admin', 'tpo')
+    return user.is_authenticated and user.role in ('admin', 'college_admin', 'tpo', 'faculty')
 
 
 @login_required
@@ -1014,6 +1344,11 @@ def admin_perf_result_detail(request):
     try:
         if ttype in ("exam", "pre_assessment"):
             result = get_object_or_404(ExamResult.objects.select_related("student", "exam", "pre_assessment", "pre_assessment__exam"), id=result_id)
+            if request.user.role in ('college_admin', 'faculty'):
+                from college.permissions import get_user_college
+                user_col = get_user_college(request.user)
+                if user_col and result.student and result.student.college_id != user_col.id:
+                    return JsonResponse({"error": "Unauthorized access"}, status=403)
             exam_obj = result.exam or (result.pre_assessment.exam if result.pre_assessment else None)
             test_title = result.exam_title or (exam_obj.title if exam_obj else "N/A")
             passing_marks = float(exam_obj.passing_marks) if (exam_obj and exam_obj.passing_marks) else 0.0
@@ -1021,6 +1356,22 @@ def admin_perf_result_detail(request):
             # Fetch exam questions to map the text
             exam_questions = list(ExamQuestion.objects.filter(exam=exam_obj)) if exam_obj else []
             question_map = {str(q.id): q for q in exam_questions}
+            interview_by_question = {}
+            if result.scheduled_exam_id and result.student_id:
+                from assessments.models import InterviewSession
+
+                sessions = (
+                    InterviewSession.objects.filter(
+                        user=result.student.user,
+                        scheduled_exam_id=result.scheduled_exam_id,
+                        exam_question__in=exam_questions,
+                        completed_at__isnull=False,
+                    )
+                    .prefetch_related("messages")
+                    .order_by("-completed_at", "-pk")
+                )
+                for session in sessions:
+                    interview_by_question.setdefault(session.exam_question_id, session)
             
             breakdown_map = {}
             for item in (result.question_wise_breakdown or []):
@@ -1040,6 +1391,18 @@ def admin_perf_result_detail(request):
 
                 if item is not None:
                     ans_str = item.get("student_answer") or item.get("answer") or ""
+                    interview = interview_by_question.get(q.pk) if q else None
+                    interview_answers = (
+                        "\n\n".join(
+                            message.content
+                            for message in interview.messages.all()
+                            if message.speaker == "candidate"
+                        )
+                        if interview
+                        else ""
+                    )
+                    if interview_answers:
+                        ans_str = interview_answers
                     parsed_code = None
                     if ans_str:
                         try:
@@ -1059,13 +1422,71 @@ def admin_perf_result_detail(request):
                         "type": item.get("type") or (q.type if q else "N/A"),
                         "student_answer": ans_str,
                         "parsed_code": parsed_code,
-                        "correct_answer": item.get("correct_answer") or (q.correct_answer if q else "N/A"),
+                        "correct_answer": (
+                            item.get("correct_answer")
+                            or (
+                                q.voice_response_rubric
+                                if q and q.type == "VOICE"
+                                else q.correct_answer
+                                if q and q.type in {"MCQ", "TF"}
+                                else "—"
+                            )
+                        ),
                         "correct": item.get("correct", False),
                         "marks_awarded": item.get("marks_awarded", 0),
                         "verdict": item.get("verdict") or ("Accepted" if item.get("correct") else "Wrong Answer"),
                         "passed": item.get("passed", 0),
                         "total": item.get("total", 0),
                         "test_results": item.get("test_results") or [],
+                        "voice_response_score": item.get("voice_response_score"),
+                        "voice_response_human_rating": item.get(
+                            "voice_response_human_rating"
+                        ),
+                        "voice_response_stt_accuracy_score": item.get(
+                            "voice_response_stt_accuracy_score"
+                        ),
+                        "voice_response_stt_accuracy_status": item.get(
+                            "voice_response_stt_accuracy_status", ""
+                        ),
+                        "voice_response_stt_accuracy_rationale": item.get(
+                            "voice_response_stt_accuracy_rationale", ""
+                        ),
+                        "voice_response_combined_decision": item.get(
+                            "voice_response_combined_decision", ""
+                        ),
+                        "voice_response_combined_decision_rationale": item.get(
+                            "voice_response_combined_decision_rationale", ""
+                        ),
+                        "voice_response_feedback": item.get("voice_response_feedback", ""),
+                        "voice_response_rationale": item.get("voice_response_rationale", ""),
+                        "voice_response_criteria": item.get("voice_response_criteria", []),
+                        "voice_response_competency_profile": item.get(
+                            "voice_response_competency_profile", []
+                        ),
+                        "voice_response_competency_profile_note": item.get(
+                            "voice_response_competency_profile_note", ""
+                        ),
+                        "voice_response_matched_points": item.get("voice_response_matched_points", []),
+                        "voice_response_missing_points": item.get("voice_response_missing_points", []),
+                        "voice_response_evaluation_status": (
+                            item.get("voice_response_evaluation_status")
+                            or ("legacy_length_only" if q and q.type == "VOICE" else "")
+                        ),
+                        "interview_score": (
+                            interview.evaluation_score
+                            if interview
+                            else item.get("interview_score")
+                        ),
+                        "interview_evaluation": (
+                            interview.evaluation
+                            if interview
+                            else item.get("interview_evaluation")
+                        ),
+                        "interview_feedback": (
+                            interview.feedback
+                            if interview
+                            else item.get("interview_feedback", "")
+                        ),
                     })
                 else:
                     # Fallback for historical results where only some questions were captured in breakdown JSON
@@ -1082,6 +1503,8 @@ def admin_perf_result_detail(request):
                         "passed": 0,
                         "total": 0,
                         "test_results": [],
+                        "voice_response_evaluation_status": "",
+                        "interview_evaluation": None,
                     })
 
             # Append any leftover breakdown items (e.g. dynamic questions)
@@ -1117,10 +1540,49 @@ def admin_perf_result_detail(request):
                             "passed": item.get("passed", 0),
                             "total": item.get("total", 0),
                             "test_results": item.get("test_results") or [],
+                            "voice_response_score": item.get("voice_response_score"),
+                            "voice_response_human_rating": item.get(
+                                "voice_response_human_rating"
+                            ),
+                            "voice_response_stt_accuracy_score": item.get(
+                                "voice_response_stt_accuracy_score"
+                            ),
+                            "voice_response_stt_accuracy_status": item.get(
+                                "voice_response_stt_accuracy_status", ""
+                            ),
+                            "voice_response_stt_accuracy_rationale": item.get(
+                                "voice_response_stt_accuracy_rationale", ""
+                            ),
+                            "voice_response_combined_decision": item.get(
+                                "voice_response_combined_decision", ""
+                            ),
+                            "voice_response_combined_decision_rationale": item.get(
+                                "voice_response_combined_decision_rationale", ""
+                            ),
+                            "voice_response_feedback": item.get("voice_response_feedback", ""),
+                            "voice_response_rationale": item.get("voice_response_rationale", ""),
+                            "voice_response_criteria": item.get("voice_response_criteria", []),
+                            "voice_response_competency_profile": item.get(
+                                "voice_response_competency_profile", []
+                            ),
+                            "voice_response_competency_profile_note": item.get(
+                                "voice_response_competency_profile_note", ""
+                            ),
+                            "voice_response_matched_points": item.get("voice_response_matched_points", []),
+                            "voice_response_missing_points": item.get("voice_response_missing_points", []),
+                            "voice_response_evaluation_status": item.get("voice_response_evaluation_status", ""),
+                            "interview_score": item.get("interview_score"),
+                            "interview_evaluation": item.get("interview_evaluation"),
+                            "interview_feedback": item.get("interview_feedback", ""),
                         })
 
         elif ttype == "practice":
             result = get_object_or_404(PracticeResult.objects.select_related("student", "practice_test"), id=result_id)
+            if request.user.role in ('college_admin', 'faculty'):
+                from college.permissions import get_user_college
+                user_col = get_user_college(request.user)
+                if user_col and result.student and result.student.college_id != user_col.id:
+                    return JsonResponse({"error": "Unauthorized access"}, status=403)
             test_title = result.practice_title or (result.practice_test.title if result.practice_test else "N/A")
             passing_marks = float(result.practice_test.passing_marks) if (result.practice_test and result.practice_test.passing_marks) else 0.0
             
@@ -1552,16 +2014,24 @@ def admin_perf_download(request):
 @user_passes_test(is_admin)
 def admin_student_resume_api(request):
     filters = {}
-    colleges = request.GET.getlist('college') or request.GET.get('college')
-    if colleges:
-        college_ids = []
-        if isinstance(colleges, list):
-            for val in colleges:
-                college_ids.extend([v.strip() for v in val.split(',') if v.strip()])
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            filters['college_id'] = user_college.id
         else:
-            college_ids = [v.strip() for v in colleges.split(',') if v.strip()]
-        if college_ids:
-            filters['college_id__in'] = college_ids
+            return JsonResponse([], safe=False)
+    else:
+        colleges = request.GET.getlist('college') or request.GET.get('college')
+        if colleges:
+            college_ids = []
+            if isinstance(colleges, list):
+                for val in colleges:
+                    college_ids.extend([v.strip() for v in val.split(',') if v.strip()])
+            else:
+                college_ids = [v.strip() for v in colleges.split(',') if v.strip()]
+            if college_ids:
+                filters['college_id__in'] = college_ids
 
     courses = request.GET.getlist('course') or request.GET.get('course')
     if courses:
@@ -1654,6 +2124,11 @@ def admin_student_resume_api(request):
 @login_required
 @user_passes_test(is_admin)
 def admin_college_list_api(request):
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            return JsonResponse([{'id': str(user_college.id), 'name': user_college.name}], safe=False)
     colleges = College.objects.order_by('name').values('id', 'name')
     return JsonResponse(list(colleges), safe=False)
 
@@ -1661,6 +2136,12 @@ def admin_college_list_api(request):
 @login_required
 @user_passes_test(is_admin)
 def admin_course_list_api(request):
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            courses = Course.objects.filter(college_courses__college=user_college).order_by('name').values('id', 'name')
+            return JsonResponse(list(courses), safe=False)
     courses = Course.objects.order_by('name').values('id', 'name')
     return JsonResponse(list(courses), safe=False)
 
@@ -1668,16 +2149,22 @@ def admin_course_list_api(request):
 @login_required
 @user_passes_test(is_admin)
 def admin_student_resume_filters_api(request):
+    qs = StudentProfile.objects.all()
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            qs = qs.filter(college=user_college)
+        else:
+            qs = qs.none()
     semesters = (
-        StudentProfile.objects
-        .filter(semester__isnull=False)
+        qs.filter(semester__isnull=False)
         .values_list('semester', flat=True)
         .distinct()
         .order_by('semester')
     )
     years = (
-        StudentProfile.objects
-        .filter(year__isnull=False)
+        qs.filter(year__isnull=False)
         .values_list('year', flat=True)
         .distinct()
         .order_by('year')
@@ -1697,16 +2184,24 @@ def admin_student_resume_download_zip(request):
     from django.http import HttpResponse
 
     filters = {}
-    colleges = request.GET.getlist('college') or request.GET.get('college')
-    if colleges:
-        college_ids = []
-        if isinstance(colleges, list):
-            for val in colleges:
-                college_ids.extend([v.strip() for v in val.split(',') if v.strip()])
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            filters['college_id'] = user_college.id
         else:
-            college_ids = [v.strip() for v in colleges.split(',') if v.strip()]
-        if college_ids:
-            filters['college_id__in'] = college_ids
+            return HttpResponse("Unauthorized", status=403)
+    else:
+        colleges = request.GET.getlist('college') or request.GET.get('college')
+        if colleges:
+            college_ids = []
+            if isinstance(colleges, list):
+                for val in colleges:
+                    college_ids.extend([v.strip() for v in val.split(',') if v.strip()])
+            else:
+                college_ids = [v.strip() for v in colleges.split(',') if v.strip()]
+            if college_ids:
+                filters['college_id__in'] = college_ids
 
     courses = request.GET.getlist('course') or request.GET.get('course')
     if courses:
@@ -1808,6 +2303,14 @@ def admin_trainer_list(request):
         .order_by("user__first_name", "user__last_name", "user__email")
     )
 
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            trainers = trainers.filter(Q(college=user_college) | Q(college__isnull=True))
+        else:
+            trainers = trainers.none()
+
     if q:
         trainers = trainers.filter(
             Q(user__first_name__icontains=q) |
@@ -1905,17 +2408,31 @@ def admin_attendance_list(request):
         "session__college", "session__course", "session__section"   # OK fixed lowercase
     )
 
-    # Apply filters on session/student
-    college_raw = request.GET.getlist('college') or request.GET.get('college')
-    if college_raw:
-        college_ids = []
-        if isinstance(college_raw, list):
-            for val in college_raw:
-                college_ids.extend([v.strip() for v in val.split(',') if v.strip()])
+    # Multi-tenant isolation: Scoping for non-superadmin users (college_admin, faculty, etc.)
+    if request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            from django.db.models import Q
+            qs = qs.filter(Q(session__college=user_college) | Q(student__college=user_college))
         else:
-            college_ids = [v.strip() for v in college_raw.split(',') if v.strip()]
-        if college_ids:
-            qs = qs.filter(session__college_id__in=college_ids)
+            return JsonResponse({
+                "records": [],
+                "per_student": [],
+                "summary": {"total_records": 0, "present": 0, "absent": 0, "attendance_percentage": 0.0},
+            })
+    else:
+        # Apply filters on session/student for platform super admin
+        college_raw = request.GET.getlist('college') or request.GET.get('college')
+        if college_raw:
+            college_ids = []
+            if isinstance(college_raw, list):
+                for val in college_raw:
+                    college_ids.extend([v.strip() for v in val.split(',') if v.strip()])
+            else:
+                college_ids = [v.strip() for v in college_raw.split(',') if v.strip()]
+            if college_ids:
+                qs = qs.filter(session__college_id__in=college_ids)
 
     course_raw = request.GET.getlist('course') or request.GET.get('course')
     if course_raw:
@@ -2174,7 +2691,14 @@ def _feedback_queryset(request):
         return [p.strip() for p in param.split(",") if p.strip()]
 
     c_list = get_list(college_ids)
-    if c_list:
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            feedback_qs = feedback_qs.filter(session__college=user_college)
+        else:
+            return feedback_qs.none()
+    elif c_list:
         feedback_qs = feedback_qs.filter(session__college_id__in=c_list)
 
     co_list = get_list(course_ids)
@@ -2290,6 +2814,13 @@ def get_sections(request):
         if course_id:
             sections = sections.filter(sessionschedule__course_id=course_id).distinct()
         data = [{"id": s.name, "name": s.name} for s in sections.order_by("name")]
+        if college_id:
+            from student.models import StudentProfile
+            has_unassigned = StudentProfile.objects.filter(college_id=college_id, section__isnull=True)
+            if course_ids:
+                has_unassigned = has_unassigned.filter(course_id__in=course_ids)
+            if has_unassigned.exists():
+                data.append({"id": "None", "name": "No Section / N/A"})
         return JsonResponse(data, safe=False)
     except Exception as e:
         return JsonResponse({"error": str(e)}, status=500)
@@ -2318,6 +2849,12 @@ def admin_feedback_session_detail(request):
 
     if not all([trainer, date, slot, section, semester, year, course, college]):
         raise Http404("Missing session filters")
+
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+        if user_col and str(user_col.id) != str(college):
+            raise Http404("Unauthorized")
 
     feedback_qs = (
         SessionTrainerFeedback.objects
@@ -2414,6 +2951,12 @@ def admin_feedback_detail(request, feedback_id):
         pk=feedback_id
     )
 
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+        if user_col and feedback.session and feedback.session.college_id != user_col.id:
+            raise Http404("Unauthorized")
+
     sf = feedback.feedback
     student = sf.student
 
@@ -2505,6 +3048,11 @@ def admin_feedback_download(request):
 @login_required
 @user_passes_test(is_admin)
 def get_colleges(request):
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            return JsonResponse([{'id': str(user_college.id), 'name': user_college.name}], safe=False)
     colleges = College.objects.values("id", "name")
     return JsonResponse(list(colleges), safe=False)
 
@@ -2514,11 +3062,23 @@ def get_colleges(request):
 @user_passes_test(is_admin)
 def get_courses(request):
     """
-    Return all available courses (since Course is independent).
+    Return available courses (scoped to user's college if tenant, or filtered by requested college).
     """
     try:
         from college.models import Course
-        courses = Course.objects.values("id", "name")
+        if request.user.role != 'admin':
+            from college.permissions import get_user_college
+            col = get_user_college(request.user)
+            if col:
+                courses = Course.objects.filter(college_courses__college=col).distinct().values("id", "name")
+            else:
+                courses = Course.objects.none()
+        else:
+            college_id = request.GET.get("college")
+            if college_id:
+                courses = Course.objects.filter(college_courses__college_id=college_id).distinct().values("id", "name")
+            else:
+                courses = Course.objects.values("id", "name")
         data = [{"id": c["id"], "name": c["name"]} for c in courses]
         return JsonResponse(data, safe=False)
     except Exception as e:
@@ -2558,6 +3118,11 @@ def get_sections(request):
     """Return available sections for the selected college and course(s)."""
     try:
         college_id = request.GET.get("college")
+        if request.user.role != 'admin':
+            from college.permissions import get_user_college
+            col = get_user_college(request.user)
+            if col:
+                college_id = str(col.id)
         course_raw = request.GET.get("course", "")
         course_ids = [c.strip() for c in course_raw.split(",") if c.strip()]
         
@@ -2583,6 +3148,13 @@ def get_sections(request):
             sections = sections.filter(sessionschedule__course_id=course_raw).distinct()
             
         data = [{"id": s.name, "name": s.name} for s in sections.order_by("name")]
+        if college_id:
+            from student.models import StudentProfile
+            has_unassigned = StudentProfile.objects.filter(college_id=college_id, section__isnull=True)
+            if course_ids:
+                has_unassigned = has_unassigned.filter(course_id__in=course_ids)
+            if has_unassigned.exists():
+                data.append({"id": "None", "name": "No Section / N/A"})
         return JsonResponse(data, safe=False)
     except Exception as e:
         return JsonResponse({"error": str(e)}, status=500)
@@ -2591,7 +3163,19 @@ def get_sections(request):
 @login_required
 @user_passes_test(is_admin)
 def get_domains(request):
-    domains = Domain.objects.values("id", "domain_name")
+    qs = Domain.objects.all()
+    if request.user.role in ('college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            qs = qs.filter(Q(college=user_college) | Q(college__isnull=True))
+        else:
+            qs = qs.filter(college__isnull=True)
+    else:
+        college_id = request.GET.get("college")
+        if college_id:
+            qs = qs.filter(Q(college_id=college_id) | Q(college__isnull=True))
+    domains = qs.values("id", "domain_name")
     return JsonResponse(list(domains), safe=False)
 
 
@@ -2601,7 +3185,19 @@ def get_domains(request):
 def get_subdomains(request, domain_id):
     """Return all subdomains for the selected domain."""
     try:
-        subdomains = SubDomain.objects.filter(domain__id=domain_id).values("id", "subdomain_name")
+        qs = SubDomain.objects.filter(domain__id=domain_id)
+        if request.user.role in ('college_admin', 'faculty'):
+            from college.permissions import get_user_college
+            user_college = get_user_college(request.user)
+            if user_college:
+                qs = qs.filter(Q(college=user_college) | Q(college__isnull=True))
+            else:
+                qs = qs.filter(college__isnull=True)
+        else:
+            college_id = request.GET.get("college")
+            if college_id:
+                qs = qs.filter(Q(college_id=college_id) | Q(college__isnull=True))
+        subdomains = qs.values("id", "subdomain_name")
         return JsonResponse(list(subdomains), safe=False)
     except SubDomain.DoesNotExist:
         return JsonResponse([], safe=False)
@@ -2616,7 +3212,15 @@ def get_trainers(request):
     Return a list of all trainers for dropdown population.
     Uses 'user_id' as primary key since TrainerProfile has no 'id' field.
     """
-    trainers = TrainerProfile.objects.values("user_id", "user__first_name", "user__last_name")
+    qs = TrainerProfile.objects.all()
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            qs = qs.filter(Q(college=user_college) | Q(college__isnull=True))
+        else:
+            qs = qs.none()
+    trainers = qs.values("user_id", "user__first_name", "user__last_name")
     data = [
         {
             "id": t["user_id"],
@@ -2637,8 +3241,15 @@ def create_session_schedule(request):
     Handles validation and logs clear error messages for debugging.
     """
     try:
+        college_id = request.POST.get("college")
+        if request.user.is_authenticated and request.user.role != 'admin':
+            from college.permissions import get_user_college
+            user_college = get_user_college(request.user)
+            if user_college:
+                college_id = str(user_college.id)
+
         form_data = {
-            "college_id": request.POST.get("college"),
+            "college_id": college_id,
             "course_id": request.POST.get("course"),
             "section_id": request.POST.get("section"),
             "domain_id": request.POST.get("domain"),
@@ -2695,7 +3306,19 @@ def get_modules(request):
         if subdomain_id:
             filters["subdomain_id"] = subdomain_id
             
-        modules = Module.objects.filter(**filters).order_by("module_name")
+        qs = Module.objects.filter(**filters)
+        if request.user.role in ('college_admin', 'faculty'):
+            from college.permissions import get_user_college
+            user_college = get_user_college(request.user)
+            if user_college:
+                qs = qs.filter(Q(college=user_college) | Q(college__isnull=True))
+            else:
+                qs = qs.filter(college__isnull=True)
+        else:
+            college_id = request.GET.get("college")
+            if college_id:
+                qs = qs.filter(Q(college_id=college_id) | Q(college__isnull=True))
+        modules = qs.order_by("module_name")
         data = [{"id": str(m.id), "name": m.module_name} for m in modules]
         return JsonResponse(data, safe=False)
     except Exception as e:
@@ -2721,6 +3344,11 @@ def bulk_create_session_schedule(request):
             for index, item in enumerate(schedules_data):
                 try:
                     college_id = item.get("college")
+                    if request.user.is_authenticated and request.user.role != 'admin':
+                        from college.permissions import get_user_college
+                        user_college = get_user_college(request.user)
+                        if user_college:
+                            college_id = str(user_college.id)
                     course_id = item.get("course")
                     section_id = item.get("section")
                     domain_id = item.get("domain")
@@ -3011,6 +3639,14 @@ def list_session_schedules(request):
             "college", "course", "section", "domain", "subdomain", "trainer", "module"
         ).order_by("-date", "slot_no")
 
+        if request.user.is_authenticated and request.user.role != 'admin':
+            from college.permissions import get_user_college
+            user_college = get_user_college(request.user)
+            if user_college:
+                schedules = schedules.filter(college=user_college)
+            else:
+                schedules = schedules.none()
+
         data = []
         for s in schedules:
             data.append({
@@ -3055,6 +3691,11 @@ def delete_session_schedule(request, schedule_id):
     """
     try:
         schedule = SessionSchedule.objects.get(id=schedule_id)
+        if request.user.is_authenticated and request.user.role != 'admin':
+            from college.permissions import get_user_college
+            user_college = get_user_college(request.user)
+            if user_college and schedule.college_id != user_college.id:
+                return JsonResponse({"success": False, "message": "Unauthorized."}, status=403)
         schedule.delete()
         return JsonResponse({"success": True, "message": "OK Session deleted successfully."})
     except SessionSchedule.DoesNotExist:
@@ -3073,6 +3714,11 @@ def update_session_schedule(request, schedule_id):
     """
     try:
         schedule = SessionSchedule.objects.get(id=schedule_id)
+        if request.user.is_authenticated and request.user.role != 'admin':
+            from college.permissions import get_user_college
+            user_college = get_user_college(request.user)
+            if user_college and schedule.college_id != user_college.id:
+                return JsonResponse({"success": False, "message": "Unauthorized."}, status=403)
 
         # Only update provided fields
         updatable_fields = [
@@ -3150,7 +3796,14 @@ def admin_trainer_reports_api(request):
         filters &= Q(trainer__user__id__in=t_list)
 
     c_list = get_list(college_ids)
-    if c_list:
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            filters &= Q(college=user_college)
+        else:
+            filters &= Q(pk__isnull=True)
+    elif c_list:
         filters &= Q(college__id__in=c_list)
 
     co_list = get_list(course_ids)
@@ -3277,7 +3930,14 @@ def export_trainer_reports_excel(request):
             filters &= Q(trainer__user__id__in=t_list)
 
         c_list = get_list(college_ids)
-        if c_list:
+        if request.user.is_authenticated and request.user.role != 'admin':
+            from college.permissions import get_user_college
+            user_college = get_user_college(request.user)
+            if user_college:
+                filters &= Q(college=user_college)
+            else:
+                filters &= Q(pk__isnull=True)
+        elif c_list:
             filters &= Q(college__id__in=c_list)
 
         co_list = get_list(course_ids)

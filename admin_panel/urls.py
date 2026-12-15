@@ -3,9 +3,28 @@ from django.urls import path
 from . import views
 from .views import admin_registration
 from . import views as admin_views
+from . import control_panel_views
+from . import ai_question_views
 
 
 urlpatterns = [
+    # -------------------- SaaS Master Control Panel --------------------
+    path("admin/control-panel/", control_panel_views.control_panel_page, name="admin_control_panel"),
+    path("api/control-panel/features/<uuid:college_id>/", control_panel_views.api_get_college_features, name="cp_get_features"),
+    path("api/control-panel/features/<uuid:college_id>/update/", control_panel_views.api_update_college_features, name="cp_update_features"),
+    path("api/control-panel/college/<uuid:college_id>/subscription/", control_panel_views.api_toggle_college_subscription, name="cp_toggle_subscription"),
+    path("api/control-panel/admin/create/", control_panel_views.api_create_college_admin, name="cp_create_admin"),
+    path("api/control-panel/admin/delete/<uuid:user_id>/", control_panel_views.api_delete_college_admin, name="cp_delete_admin"),
+
+    # -------------------- AI Question Bank Engine --------------------
+    path("admin/ai-questions/", ai_question_views.admin_ai_questions_dashboard, name="admin_ai_questions"),
+    path("admin/ai-questions/list/", ai_question_views.admin_ai_questions_list_api, name="admin_ai_questions_list_api"),
+    path("admin/ai-questions/bulk-upload/", ai_question_views.admin_ai_questions_bulk_upload_api, name="admin_ai_questions_bulk_upload_api"),
+    path("admin/ai-questions/download-template/", ai_question_views.admin_ai_questions_download_template, name="admin_ai_questions_download_template"),
+    path("admin/ai-questions/seed/", ai_question_views.admin_ai_questions_seed_api, name="admin_ai_questions_seed_api"),
+    path("admin/ai-questions/delete/<uuid:question_id>/", ai_question_views.admin_ai_questions_delete_api, name="admin_ai_questions_delete_api"),
+    path("admin/ai-questions/clear-all/", ai_question_views.admin_ai_questions_clear_all_api, name="admin_ai_questions_clear_all_api"),
+
     # -------------------- Admin Dashboard & Main Pages --------------------
     path("admin/dashboard/", views.admin_dashboard_page, name="admin_dashboard"),
     path("admin/dashboard/stats/", views.admin_dashboard_stats_api, name="admin_dashboard_stats_api"),
@@ -13,6 +32,8 @@ urlpatterns = [
     path("admin/domain/", views.domain_module_page, name="admin_domain_page"),
     path("admin/register/", admin_registration, name="admin_registration"),
     path("admin/assessment/", views.admin_assessment_page, name="admin_assessment_page"),
+    path("admin/api/assessment/ai-interviews/", views.admin_ai_interviews_api, name="admin_ai_interviews_api"),
+    path("admin/api/assessment/ai-interviews/<int:assignment_id>/", views.admin_ai_interview_detail_api, name="admin_ai_interview_detail_api"),
     path("admin/materials/", views.admin_material_page, name="admin_material_page"),
     path("admin/trainer/", views.admin_trainer_page, name="admin_trainer"),
     

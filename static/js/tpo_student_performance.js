@@ -245,6 +245,8 @@ document.addEventListener("DOMContentLoaded", function () {
           if (q.type === "MCQ") typeIcon = "fa-list-ul";
           else if (q.type === "TF") typeIcon = "fa-check-double";
           else if (q.type === "DESC") typeIcon = "fa-align-left";
+          else if (q.type === "VOICE") typeIcon = "fa-microphone";
+          else if (q.type === "AI_INTERVIEW") typeIcon = "fa-comments";
           else if (q.type === "CODE" || q.type === "Code") typeIcon = "fa-code";
 
           let answerHtml = "";
@@ -272,6 +274,74 @@ document.addEventListener("DOMContentLoaded", function () {
             `;
           }
 
+          let evaluationHtml = "";
+          if (q.type === "VOICE") {
+            const evaluated = q.voice_response_evaluation_status === "evaluated";
+            const statusLabels = {
+              legacy_length_only: "Legacy length-only score · not content evaluated",
+              needs_rubric: "Needs instructor grading criteria · not AI evaluated",
+              too_short: "Legacy transcript below the old minimum length",
+            };
+            const sttAccuracyRationale = q.voice_response_stt_accuracy_rationale
+              || "STT accuracy was not measured because the LMS does not save audio.";
+            const combinedDecisionRationale = q.voice_response_combined_decision_rationale
+              || "Combined pass/fail routing was skipped because STT accuracy is unavailable.";
+            const matchedPoints = Array.isArray(q.voice_response_matched_points)
+              ? q.voice_response_matched_points
+              : [];
+            const missingPoints = Array.isArray(q.voice_response_missing_points)
+              ? q.voice_response_missing_points
+              : [];
+            const criterionResults = Array.isArray(q.voice_response_criteria)
+              ? q.voice_response_criteria
+              : [];
+            const competencyProfile = Array.isArray(q.voice_response_competency_profile)
+              ? q.voice_response_competency_profile
+              : [];
+            const competencyProfileHtml = competencyProfile.length
+              ? `
+                <h5>Workplace competency evidence profile</h5>
+                <p>${escapeHtml(q.voice_response_competency_profile_note || "Practice feedback from this answer only; not a validated psychometric test.")}</p>
+                ${competencyProfile.map(item => {
+                  const scoreLabel = item.status === "assessed"
+                    ? `Evidence level ${escapeHtml(item.score)}/3 in this answer`
+                    : "Not assessed by this answer";
+                  return `<p><strong>${escapeHtml(item.competency)} — ${scoreLabel}:</strong> ${escapeHtml(item.feedback)}${item.evidence ? `<br><strong>Evidence:</strong> ${escapeHtml(item.evidence)}` : ""}</p>`;
+                }).join("")}
+              `
+              : "";
+            evaluationHtml = `
+              <div class="answer-key-section" style="margin-top:10px;">
+                <h5 style="margin:0 0 6px 0;">Human Answer Quality: ${evaluated ? `${escapeHtml(q.voice_response_score)} / 100` : escapeHtml(statusLabels[q.voice_response_evaluation_status] || q.voice_response_evaluation_status || "Not evaluated")}</h5>
+                ${evaluated ? `<p><strong>Layer 2 weighted rating:</strong> ${escapeHtml(q.voice_response_human_rating ?? "—")} / 3</p>` : ""}
+                <p><strong>Layer 1 · STT accuracy:</strong> Not assessed. ${escapeHtml(sttAccuracyRationale)}</p>
+                <p><strong>Combined routing:</strong> Skipped. ${escapeHtml(combinedDecisionRationale)}</p>
+                <p>${escapeHtml(q.voice_response_feedback || q.voice_response_rationale || "No evaluation details are available for this attempt.")}</p>
+                ${q.voice_response_rationale && q.voice_response_feedback ? `<p><strong>Rationale:</strong> ${escapeHtml(q.voice_response_rationale)}</p>` : ""}
+                ${criterionResults.map(item => `<p><strong>${escapeHtml(item.criterion)} — ${escapeHtml(item.score)}/${escapeHtml(item.max_score ?? 5)}${item.weight_percent ? ` · ${escapeHtml(item.weight_percent)}%` : ""}:</strong> ${escapeHtml(item.feedback)}${item.evidence ? `<br><strong>Evidence:</strong> ${escapeHtml(item.evidence)}` : ""}</p>`).join("")}
+                ${competencyProfileHtml}
+                ${matchedPoints.length ? `<p><strong>Supported criteria:</strong> ${matchedPoints.map(escapeHtml).join("; ")}</p>` : ""}
+                ${missingPoints.length ? `<p><strong>Missing criteria:</strong> ${missingPoints.map(escapeHtml).join("; ")}</p>` : ""}
+              </div>
+            `;
+          } else if (q.type === "AI_INTERVIEW") {
+            const evaluation = q.interview_evaluation || {};
+            const criteria = Array.isArray(evaluation.criteria) ? evaluation.criteria : [];
+            const roleRequirements = Array.isArray(evaluation.role_requirements) ? evaluation.role_requirements : [];
+            evaluationHtml = `
+              <div class="answer-key-section" style="margin-top:10px;">
+                <h5 style="margin:0 0 6px 0;">AI Interview Evaluation: ${escapeHtml(q.interview_score ?? evaluation.overall_score ?? "Not evaluated")} / 100</h5>
+                ${evaluation.summary ? `<p>${escapeHtml(evaluation.summary)}</p>` : ""}
+                ${evaluation.score_rationale ? `<p><strong>Score rationale:</strong> ${escapeHtml(evaluation.score_rationale)}</p>` : ""}
+                ${criteria.map(item => `<p><strong>${escapeHtml(item.name || item.key)} (${escapeHtml(item.score)}/5):</strong> ${escapeHtml(item.feedback)}${item.evidence ? `<br><strong>Evidence:</strong> ${escapeHtml(item.evidence)}` : ""}</p>`).join("")}
+                ${roleRequirements.map(item => `<p><strong>${escapeHtml(item.requirement)} (${escapeHtml(item.score)}/5):</strong> ${escapeHtml(item.feedback)}${item.evidence ? `<br><strong>Evidence:</strong> ${escapeHtml(item.evidence)}` : ""}</p>`).join("")}
+                ${Array.isArray(evaluation.strengths) && evaluation.strengths.length ? `<p><strong>Strengths:</strong> ${evaluation.strengths.map(escapeHtml).join("; ")}</p>` : ""}
+                ${Array.isArray(evaluation.improvements) && evaluation.improvements.length ? `<p><strong>Improvements:</strong> ${evaluation.improvements.map(escapeHtml).join("; ")}</p>` : ""}
+                ${evaluation.next_step ? `<p><strong>Next step:</strong> ${escapeHtml(evaluation.next_step)}</p>` : ""}
+              </div>
+            `;
+          }
+
           itemDiv.innerHTML = `
             <div class="q-item-header">
               <span class="q-item-number"><i class="fas ${typeIcon}"></i> Question ${idx + 1} (${q.type})</span>
@@ -286,6 +356,8 @@ document.addEventListener("DOMContentLoaded", function () {
                 <h5 style="margin:0 0 6px 0; color:#475569; font-size:0.85em;">Student Response:</h5>
                 ${answerHtml}
               </div>
+
+              ${evaluationHtml}
 
               <div class="answer-key-section" style="background:#f0fdf4; padding:10px; border-radius:8px; border:1px solid #dcfce7;">
                 <h5 style="margin:0 0 6px 0; color:#166534; font-size:0.85em;">Correct Answer / Criteria:</h5>

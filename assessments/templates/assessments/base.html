@@ -1,0 +1,23 @@
+{% extends base_template %}
+{% load static %}
+
+{% block title %}Prepwise · ATOMM LMS{% endblock %}
+
+{% block extra_head %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'assessments/app.css' %}?v=20261212-interview-report-theme">
+  <link rel="stylesheet" href="{% static 'assessments/lms-theme.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="prepwise-content">
+  {% if messages %}
+    <div class="messages">
+      {% for message in messages %}
+        <div class="message {{ message.tags }}">{{ message }}</div>
+      {% endfor %}
+    </div>
+  {% endif %}
+  {% block prepwise_content %}{% endblock %}
+</div>
+{% endblock %}

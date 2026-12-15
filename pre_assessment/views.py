@@ -20,6 +20,7 @@ from pre_assessment.models import PreAssessmentExam
 from exam.models import Exam, ExamQuestion, ExamResult
 from exam.views import evaluate_code_with_test_cases
 from exam.device_detector import parse_device_info
+from college.permissions import feature_required
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +102,7 @@ def get_assessment_registration_config(pre_exam):
 
 # Helper to check admin access
 def is_admin(user):
-    return user.is_authenticated and (getattr(user, 'role', '') == 'admin' or user.is_superuser)
+    return user.is_authenticated and (getattr(user, 'role', '') in ('admin', 'college_admin') or user.is_superuser)
 
 # Code Generator helper
 def generate_unique_code():
@@ -368,6 +369,7 @@ def get_pre_assessment_dynamic_status(pre_exam, now=None):
 
 @login_required
 @user_passes_test(is_admin)
+@feature_required('enable_pre_assessment', 'Pre-Assessment (Diagnostic)')
 def admin_page(request):
     """
     Renders the PRE-Assessment Management dashboard.
@@ -378,6 +380,7 @@ def admin_page(request):
 
 @login_required
 @user_passes_test(is_admin)
+@feature_required('enable_pre_assessment', 'Pre-Assessment (Diagnostic)')
 @require_GET
 def admin_list_api(request):
     """
@@ -609,6 +612,49 @@ def evaluate_and_finalize_pre_assessment_result(result, exam_obj=None, answers_o
         q_id_str = str(q.id)
         q_marks = float(q.marks or 0.0)
         q_neg = float(q.negative_mark or 0.0)
+
+        if q.type == "AI_INTERVIEW":
+            from assessments.models import InterviewSession
+
+            interview = None
+            if result.pre_assessment_id:
+                interview = InterviewSession.objects.filter(
+                    pre_assessment_result=result,
+                    pre_assessment_id=result.pre_assessment_id,
+                    exam_question=q,
+                    completed_at__isnull=False,
+                    evaluation_score__isnull=False,
+                ).order_by("-completed_at", "-pk").first()
+            if interview:
+                marks_awarded = round(
+                    q_marks * interview.evaluation_score / 100,
+                    2,
+                )
+                attempted += 1
+                obtained += marks_awarded
+                breakdown.append({
+                    "question_id": q_id_str,
+                    "type": q.type,
+                    "student_answer": "Interview completed",
+                    "correct_answer": None,
+                    "correct": None,
+                    "marks_awarded": marks_awarded,
+                    "verdict": f"AI interview score: {interview.evaluation_score}/100",
+                    "interview_score": interview.evaluation_score,
+                    "interview_feedback": interview.feedback,
+                })
+            else:
+                breakdown.append({
+                    "question_id": q_id_str,
+                    "type": q.type,
+                    "student_answer": None,
+                    "correct_answer": None,
+                    "correct": False,
+                    "marks_awarded": 0.0,
+                    "verdict": "Interview not completed",
+                })
+            total += q_marks
+            continue
 
         student_ans = answers_map.get(q_id_str)
         if student_ans is None or str(student_ans).strip() == "":
@@ -1877,6 +1923,25 @@ def api_get_exam_questions(request, code):
                 item["input_example"] = q.input_example or ""
             if q.type == "DESC":
                 item["min_characters"] = q.min_characters or 0
+            if q.type == "AI_INTERVIEW":
+                item.update({
+                    "ai_interview_role": q.ai_interview_role,
+                    "ai_interview_job_description": q.ai_interview_job_description,
+                    "ai_interview_question_limit": q.ai_interview_question_limit or 6,
+                })
+                interview = None
+                if submission:
+                    from assessments.models import InterviewSession
+
+                    interview = InterviewSession.objects.filter(
+                        pre_assessment_result=submission,
+                        exam_question=q,
+                        completed_at__isnull=False,
+                    ).order_by("-completed_at", "-pk").first()
+                item["ai_interview_completed"] = interview is not None
+                item["ai_interview_score"] = (
+                    interview.evaluation_score if interview else None
+                )
                 
             question_data.append(item)
             

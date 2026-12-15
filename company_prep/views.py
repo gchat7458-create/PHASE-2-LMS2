@@ -9,6 +9,7 @@ from student.models import StudentProfile
 from .models import Company, CompanyQuestionPaper, CompanyAptitudeQuestion, CompanyTechnicalQuestion, StudentCompanyProgress, StudentPrepAttempt, AIInterviewAttempt
 from .seeding import seed_company_prep
 from college.models import College, Course, Section
+from college.permissions import feature_required
 
 # Roles
 def is_student(user):
@@ -23,8 +24,7 @@ def ensure_seeded():
 
 @login_required
 @user_passes_test(is_student)
-@login_required
-@user_passes_test(is_student)
+@feature_required('enable_company_prep')
 def company_list(request):
     if request.GET.get('reseed') == 'true':
         Company.objects.all().delete()
@@ -161,6 +161,7 @@ def company_list(request):
 
 @login_required
 @user_passes_test(is_student)
+@feature_required('enable_company_prep', 'Company Placement Prep')
 def company_dashboard(request, company_id):
     ensure_seeded()
     student = StudentProfile.objects.filter(user=request.user, is_current=True).first()
@@ -325,6 +326,7 @@ def company_dashboard(request, company_id):
 
 @login_required
 @user_passes_test(is_student)
+@feature_required('enable_company_prep', 'Company Placement Prep')
 def aptitude_test(request, company_id, difficulty):
     ensure_seeded()
     student = StudentProfile.objects.filter(user=request.user, is_current=True).first()
@@ -411,6 +413,7 @@ def aptitude_test(request, company_id, difficulty):
 
 @login_required
 @user_passes_test(is_student)
+@feature_required('enable_company_prep', 'Company Placement Prep')
 def technical_test(request, company_id):
     ensure_seeded()
     student = StudentProfile.objects.filter(user=request.user, is_current=True).first()
@@ -420,6 +423,18 @@ def technical_test(request, company_id):
         return render(request, 'no_profile.html')
 
     company = get_object_or_404(Company, id=company_id)
+
+    if getattr(company, 'technical_round_format', '') == 'Compiler' and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        from college.models import CollegeFeatureAccess
+        col = get_user_college(request.user)
+        if col:
+            feats = CollegeFeatureAccess.get_for_college(col)
+            if not getattr(feats, 'enable_compiler', True):
+                return render(request, 'college/feature_disabled.html', {
+                    'feature_label': 'Online Code Compiler',
+                    'reason': 'The Online Code Compiler sandbox is not included in your institution plan. Please contact your administrator.'
+                }, status=403)
     
     # Enforce schedule eligibility check
     now = timezone.now()
@@ -503,6 +518,7 @@ def technical_test(request, company_id):
 
 @login_required
 @user_passes_test(is_student)
+@feature_required('enable_company_prep', 'Company Placement Prep')
 def ai_interview(request, company_id):
     ensure_seeded()
     student = StudentProfile.objects.filter(user=request.user, is_current=True).first()
@@ -588,12 +604,18 @@ def tpo_dashboard(request):
     ensure_seeded()
     companies = Company.objects.all().order_by('name')
     
+    user_col = None
+    if request.user.role in ('tpo', 'college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+
     companies_data = []
     for c in companies:
-        # Count students preparing
-        student_count = StudentCompanyProgress.objects.filter(company=c, overall_progress__gt=0).count()
-        # Avg Placement readiness score
-        avg_readiness = StudentCompanyProgress.objects.filter(company=c, overall_progress__gt=0).aggregate(Avg('placement_readiness'))['placement_readiness__avg'] or 0
+        prog_filter = {'company': c, 'overall_progress__gt': 0}
+        if user_col:
+            prog_filter['student__college'] = user_col
+        student_count = StudentCompanyProgress.objects.filter(**prog_filter).count()
+        avg_readiness = StudentCompanyProgress.objects.filter(**prog_filter).aggregate(Avg('placement_readiness'))['placement_readiness__avg'] or 0
         
         companies_data.append({
             'company': c,
@@ -612,8 +634,15 @@ def tpo_company_detail(request, company_id):
     ensure_seeded()
     company = get_object_or_404(Company, id=company_id)
     
-    # Get all student progress entries for this company
-    progress_entries = StudentCompanyProgress.objects.filter(company=company).select_related('student', 'student__user', 'student__course')
+    user_col = None
+    if request.user.role in ('tpo', 'college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+
+    progress_entries = StudentCompanyProgress.objects.filter(company=company)
+    if user_col:
+        progress_entries = progress_entries.filter(student__college=user_col)
+    progress_entries = progress_entries.select_related('student', 'student__user', 'student__course')
     
     candidates = []
     recommended = []
@@ -881,8 +910,17 @@ def admin_placement(request):
     technical_count = CompanyTechnicalQuestion.objects.count()
     total_papers = all_companies.count()
     
-    colleges = College.objects.filter(is_active=True).order_by('name')
-    courses = Course.objects.all().order_by('name')
+    user_col = None
+    if request.user.role in ('tpo', 'college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+
+    if user_col:
+        colleges = College.objects.filter(pk=user_col.pk)
+        courses = Course.objects.filter(college_courses__college=user_col).order_by('name')
+    else:
+        colleges = College.objects.filter(is_active=True).order_by('name')
+        courses = Course.objects.all().order_by('name')
     sections = Section.objects.all().order_by('name')
 
     return render(request, 'admin_placement.html', {
@@ -2205,6 +2243,11 @@ def api_schedule_assessment(request, company_id):
         data = json.loads(request.body)
         
         college_id = data.get('college')
+        if request.user.role in ('tpo', 'college_admin', 'faculty'):
+            from college.permissions import get_user_college
+            user_col = get_user_college(request.user)
+            if user_col:
+                college_id = str(user_col.id)
         course_id = data.get('course')
         semester = data.get('semester')
         section_name = data.get('section')

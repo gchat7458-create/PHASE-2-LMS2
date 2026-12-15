@@ -1,0 +1,35 @@
+{% extends "assessments/base.html" %}
+{% block title %}Delete interview assignment · Prepwise{% endblock %}
+{% block prepwise_content %}
+<a class="back-link" href="{% url 'assessments:interview_console' %}">← Admin console</a>
+<section class="form-card assignment-delete-card">
+  <p class="eyebrow">INTERVIEW ASSIGNMENT</p>
+  <h1>Delete {{ assignment.title }}?</h1>
+  <p class="muted">This removes the assignment and prevents students from starting new interviews from it.</p>
+
+  {% if session_count %}
+    <div class="delete-warning" role="status">
+      <strong>{{ session_count }} existing interview session{{ session_count|pluralize }} will be kept.</strong>
+      <p>They will remain in student progress history and can still be reviewed by an administrator. Students can continue an existing session from Recent activity.</p>
+    </div>
+  {% else %}
+    <div class="delete-warning" role="status">
+      <strong>No student interview sessions are linked to this assignment.</strong>
+      <p>Only the assignment will be removed.</p>
+    </div>
+  {% endif %}
+
+  <form method="post" class="delete-assignment-form">
+    {% csrf_token %}
+    <input type="hidden" name="confirm" value="delete">
+    <label class="delete-confirmation">
+      <input type="checkbox" name="confirm_understood" value="yes" required>
+      I understand the assignment will be deleted and any existing interview sessions will be kept as history.
+    </label>
+    <div class="console-form-actions">
+      <a class="button secondary" href="{% url 'assessments:interview_console' %}">Cancel</a>
+      <button class="button danger" type="submit">Delete assignment</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

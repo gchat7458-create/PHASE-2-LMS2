@@ -1,6 +1,7 @@
 # student/urls.py
 from django.urls import path
 from student import views as student_views
+from student import ai_assessment_views
 from exam import views as exam_views
 
 urlpatterns = [
@@ -10,7 +11,14 @@ urlpatterns = [
     path('dashboard/', student_views.student_dashboard, name='student_dashboard_page'),
     path('materials/', student_views.materials_page, name='student_materials_page'),
     path('exam/', student_views.exam_page, name='student_exam_page'),
+    path('my-interviews/', student_views.student_interviews_page, name='student_interviews_page'),
     path('practice-test/', student_views.practice_test_page, name='student_practice_test_page'),
+    path('ai-assessment/', ai_assessment_views.student_ai_assessment_page, name='student_ai_assessment_page'),
+    path('ai-assessment/take/<uuid:session_id>/', ai_assessment_views.student_ai_test_session_page, name='student_ai_take_test_page'),
+    path('ai-assessment/result/<uuid:session_id>/', ai_assessment_views.student_ai_result_page, name='student_ai_result_page'),
+    path('api/ai-assessment/generate/', ai_assessment_views.student_ai_generate_test_api, name='student_ai_generate_test_api'),
+    path('api/ai-assessment/submit/<uuid:session_id>/', ai_assessment_views.student_ai_submit_test_api, name='student_ai_submit_test_api'),
+    path('api/ai-assessment/hint/<uuid:session_id>/<uuid:question_id>/', ai_assessment_views.student_ai_get_hint_api, name='student_ai_get_hint_api'),
     path('performance/', student_views.performance_page, name='student_performance_page'),
     path('resume/', student_views.resume_page, name='student_resume_page'),
     path('feedback/', student_views.feedback_page, name='student_feedback_page'),

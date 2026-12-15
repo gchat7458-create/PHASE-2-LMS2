@@ -76,6 +76,7 @@
         </a>
       </li>
 
+      {% if not college_features or college_features.enable_exams %}
       <li class="nav-item">
         <a href="{% url 'student_exam_page' %}"
           class="nav-link {% if request.resolver_match.url_name == 'student_exam_page' %}active{% endif %}">
@@ -86,7 +87,20 @@
           <span class="link-text">Assessments</span>
         </a>
       </li>
+      {% endif %}
 
+      <li class="nav-item">
+        <a href="{% url 'student_interviews_page' %}"
+          class="nav-link {% if request.resolver_match.url_name == 'student_interviews_page' %}active{% endif %}">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <rect x="3" y="6" width="18" height="15" rx="2" />
+            <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M8 11h8M8 15h5" />
+          </svg>
+          <span class="link-text">My Interviews</span>
+        </a>
+      </li>
+
+      {% if not college_features or college_features.enable_practice_tests %}
       <li class="nav-item">
         <a href="{% url 'student_practice_test_page' %}"
           class="nav-link {% if request.resolver_match.url_name == 'student_practice_test_page' %}active{% endif %}">
@@ -95,6 +109,19 @@
             <path d="M12 6v6l4 2" />
           </svg>
           <span class="link-text">Practice Test</span>
+        </a>
+      </li>
+      {% endif %}
+
+      <li class="nav-item">
+        <a href="{% url 'assessments:home' %}"
+          class="nav-link {% if request.resolver_match.namespace == 'assessments' %}active{% endif %}">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <path d="M12 3a7 7 0 0 0-7 7v4a2 2 0 0 0 2 2h2v-6H6" />
+            <path d="M12 3a7 7 0 0 1 7 7v4a2 2 0 0 1-2 2h-2v-6h3" />
+            <path d="M9 20h6" />
+          </svg>
+          <span class="link-text">AI Interview Prep</span>
         </a>
       </li>
 
@@ -109,6 +136,7 @@
         </a>
       </li>
 
+      {% if not college_features or college_features.enable_resumes %}
       <li class="nav-item">
         <a href="{% url 'student_resume_page' %}"
           class="nav-link {% if request.resolver_match.url_name == 'student_resume_page' %}active{% endif %}">
@@ -119,8 +147,10 @@
           <span class="link-text">Resume</span>
         </a>
       </li>
+      {% endif %}
 
-       <li class="nav-item">
+      {% if not college_features or college_features.enable_company_prep %}
+      <li class="nav-item">
         <a href="{% url 'company_prep:company_list' %}"
           class="nav-link {% if request.resolver_match.namespace == 'company_prep' %}active{% endif %}">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
@@ -129,8 +159,10 @@
           </svg>
           <span class="link-text">Company Q's</span>
         </a>
-      </li> 
+      </li>
+      {% endif %}
 
+      {% if not college_features or college_features.enable_materials %}
       <li class="nav-item">
         <a href="{% url 'student_materials_page' %}"
           class="nav-link {% if request.resolver_match.url_name == 'student_materials_page' %}active{% endif %}">
@@ -141,7 +173,9 @@
           <span class="link-text">Materials</span>
         </a>
       </li>
+      {% endif %}
 
+      {% if not college_features or college_features.enable_trainer_sessions %}
       <li class="nav-item">
         <a href="{% url 'student_feedback_page' %}"
           class="nav-link {% if request.resolver_match.url_name == 'student_feedback_page' %}active{% endif %}">
@@ -151,6 +185,7 @@
           <span class="link-text">Feedback</span>
         </a>
       </li>
+      {% endif %}
     </ul>
     <a href="{% url 'student_profile_page' %}" class="sidebar-profile sidebar-profile-bottom {% if request.resolver_match.url_name == 'student_profile_page' or request.resolver_match.url_name == 'student_profile_edit' %}active{% endif %}">
       <div class="profile-avatar">
@@ -171,7 +206,9 @@
     {% block content %}{% endblock %}
   </main>
 
-  {% block extra_script %}{% endblock %}
+  {% block extra_script %}
+    {% block scripts %}{% endblock %}
+  {% endblock %}
   <script src="{% static 'js/student_base.js' %}?v=1.3"></script>
   <script src="{% static 'js/mobile_nav.js' %}"></script>
 </body>

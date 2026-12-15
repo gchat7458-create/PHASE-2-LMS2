@@ -1,5 +1,6 @@
 import uuid
 from django.db import models
+from django.core.validators import MaxValueValidator, MinValueValidator
 from college.models import College, Course  # OK Corrected
 from users.models import  User  # OK Corrected
 from material.models import Domain  # if your Domain model is here
@@ -31,11 +32,21 @@ class ExamQuestion(models.Model):
         ('MCQ', 'MCQ'),
         ('TF', 'TrueFalse'),
         ('Code', 'Coding'),
-        ('DESC', 'Descriptive')
+        ('DESC', 'Descriptive'),
+        ('AI_INTERVIEW', 'AI Interview'),
+        ('VOICE', 'Voice Response'),
+    ]
+    VOICE_RESPONSE_LANGUAGES = [
+        ("en-IN", "English (India)"),
+        ("en-US", "English (United States)"),
+        ("en-GB", "English (United Kingdom)"),
+        ("hi-IN", "Hindi (India)"),
+        ("ta-IN", "Tamil (India)"),
+        ("te-IN", "Telugu (India)"),
     ]
     exam = models.ForeignKey(Exam, on_delete=models.CASCADE)
     question_text = models.TextField()
-    type = models.CharField(max_length=10, choices=QUESTION_TYPES)
+    type = models.CharField(max_length=20, choices=QUESTION_TYPES)
     section_tag = models.CharField(
         max_length=100,
         blank=True,
@@ -60,6 +71,25 @@ class ExamQuestion(models.Model):
     # For Descriptive
     expected_keywords = models.JSONField(blank=True, null=True)
     min_characters = models.IntegerField(blank=True, null=True)
+    ai_interview_role = models.CharField(max_length=160, blank=True, default="")
+    ai_interview_job_description = models.TextField(blank=True, default="")
+    ai_interview_question_limit = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(20)],
+        help_text="Maximum AI interviewer questions, including the opening question.",
+    )
+    voice_response_language = models.CharField(
+        max_length=10,
+        choices=VOICE_RESPONSE_LANGUAGES,
+        default="en-IN",
+        help_text="Language used for speaking the prompt and transcribing a voice response.",
+    )
+    voice_response_rubric = models.TextField(
+        blank=True,
+        default="",
+        help_text="Instructor-provided criteria used to evaluate a voice response transcript.",
+    )
 
 
 
@@ -298,5 +328,78 @@ class ExamResult(models.Model):
         if self.exam and not self.exam_title:
             self.exam_title = self.exam.title
         super().save(*args, **kwargs)
+
+
+# ==========================================
+# AI QUESTION BANK & GENERATOR ENGINE MODELS
+# ==========================================
+
+class AIQuestionBank(models.Model):
+    DIFFICULTY_CHOICES = [
+        ('easy', 'Easy'),
+        ('medium', 'Medium'),
+        ('hard', 'Hard'),
+    ]
+    QUESTION_TYPES = [
+        ('MCQ', 'MCQ'),
+        ('TF', 'TrueFalse'),
+        ('Code', 'Coding'),
+        ('DESC', 'Descriptive'),
+    ]
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    topic = models.CharField(max_length=150, db_index=True, help_text="e.g. Python, Aptitude, Java, Data Structures")
+    subtopic = models.CharField(max_length=150, blank=True, null=True, db_index=True)
+    difficulty = models.CharField(max_length=20, choices=DIFFICULTY_CHOICES, default='medium', db_index=True)
+    type = models.CharField(max_length=10, choices=QUESTION_TYPES, default='MCQ')
+    question_text = models.TextField()
+    options = models.JSONField(blank=True, null=True, help_text="List of choices: ['Option A', 'Option B', ...]")
+    correct_answer = models.CharField(max_length=255, blank=True, null=True)
+    explanation = models.TextField(blank=True, null=True, help_text="AI detailed explanation for learning feedback")
+    marks = models.FloatField(default=1.0)
+    negative_mark = models.FloatField(default=0.0)
+    input_example = models.TextField(blank=True, null=True)
+    expected_output = models.TextField(blank=True, null=True)
+    test_cases = models.JSONField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['topic', 'difficulty']),
+        ]
+
+    def __str__(self):
+        return f"[{self.topic} - {self.difficulty}] {self.question_text[:50]}"
+
+
+class AIGeneratedTestSession(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='ai_test_sessions')
+    topic = models.CharField(max_length=150)
+    difficulty = models.CharField(max_length=20, default='medium')
+    question_count = models.IntegerField(default=10)
+    duration_minutes = models.IntegerField(default=15)
+    questions_data = models.JSONField(help_text="Snapshot of questions delivered to student")
+    answers_submitted = models.JSONField(blank=True, null=True, help_text="User selected answers")
+    marks_obtained = models.FloatField(default=0.0)
+    total_marks = models.FloatField(default=0.0)
+    percentage = models.FloatField(default=0.0)
+    status = models.CharField(max_length=20, default='in_progress', choices=[
+        ('in_progress', 'In Progress'),
+        ('submitted', 'Submitted'),
+        ('time_expired', 'Time Expired')
+    ])
+    ai_feedback = models.TextField(blank=True, null=True, help_text="Generated AI learning diagnosis")
+    time_taken_seconds = models.IntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    submitted_at = models.DateTimeField(blank=True, null=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"AI Test: {self.topic} ({self.user.username}) - {self.percentage}%"
+
 
 

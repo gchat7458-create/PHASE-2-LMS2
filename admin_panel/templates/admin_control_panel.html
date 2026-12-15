@@ -1,0 +1,1132 @@
+{% extends 'admin_base.html' %}
+{% load static %}
+
+{% block title %}SaaS Control Panel - Client Subscriptions{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<link rel="stylesheet" href="{% static 'css/toast.css' %}">
+<style>
+  .cp-container {
+    padding: 1.5rem;
+    max-width: 1400px;
+    margin: 0 auto;
+  }
+  .cp-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 2rem;
+    flex-wrap: wrap;
+    gap: 1rem;
+  }
+  .cp-title h1 {
+    font-size: 1.75rem;
+    font-weight: 700;
+    color: #1e293b;
+    margin: 0 0 0.25rem 0;
+  }
+  .cp-title p {
+    color: #64748b;
+    margin: 0;
+    font-size: 0.95rem;
+  }
+  .cp-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 1.25rem;
+    margin-bottom: 2rem;
+  }
+  .cp-stat-card {
+    background: #ffffff;
+    border-radius: 12px;
+    padding: 1.25rem 1.5rem;
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.04);
+    border: 1px solid #e2e8f0;
+  }
+  .cp-stat-icon {
+    width: 52px;
+    height: 52px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.5rem;
+  }
+  .cp-stat-val {
+    font-size: 1.6rem;
+    font-weight: 700;
+    color: #0f172a;
+    line-height: 1.2;
+  }
+  .cp-stat-lbl {
+    font-size: 0.85rem;
+    color: #64748b;
+    font-weight: 500;
+  }
+  .cp-card {
+    background: #ffffff;
+    border-radius: 14px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.04);
+    border: 1px solid #e2e8f0;
+    overflow: hidden;
+  }
+  .cp-card-header {
+    padding: 1.25rem 1.5rem;
+    border-bottom: 1px solid #e2e8f0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #f8fafc;
+  }
+  .cp-card-header h2 {
+    font-size: 1.15rem;
+    font-weight: 600;
+    color: #1e293b;
+    margin: 0;
+  }
+  .cp-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+  }
+  .cp-table th {
+    background: #f8fafc;
+    color: #475569;
+    font-weight: 600;
+    text-transform: uppercase;
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+    padding: 0.875rem 1.25rem;
+    text-align: left;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .cp-table td {
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid #f1f5f9;
+    vertical-align: middle;
+    color: #334155;
+  }
+  .cp-table tr:hover td {
+    background: #fafafa;
+  }
+  .badge-feat {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.2rem 0.55rem;
+    border-radius: 6px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    margin: 0.15rem;
+  }
+  .badge-active { background: #dcfce7; color: #15803d; }
+  .badge-inactive { background: #f1f5f9; color: #94a3b8; }
+  .badge-status-on { background: #dcfce7; color: #15803d; padding: 0.25rem 0.65rem; border-radius: 999px; font-weight: 700; font-size: 0.75rem; display: inline-flex; align-items: center; gap: 0.35rem; }
+  .badge-status-paused { background: #fef3c7; color: #b45309; padding: 0.25rem 0.65rem; border-radius: 999px; font-weight: 700; font-size: 0.75rem; display: inline-flex; align-items: center; gap: 0.35rem; }
+  .badge-status-off { background: #fee2e2; color: #b91c1c; padding: 0.25rem 0.65rem; border-radius: 999px; font-weight: 700; font-size: 0.75rem; display: inline-flex; align-items: center; gap: 0.35rem; }
+  .btn-preset {
+    padding: 0.35rem 0.65rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    border-radius: 6px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #334155;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .btn-preset:hover {
+    background: #e0f2fe;
+    border-color: #38bdf8;
+    color: #0284c7;
+  }
+  .btn-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.45rem 0.85rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    border-radius: 8px;
+    border: none;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .btn-features { background: #4f46e5; color: #ffffff; }
+  .btn-features:hover { background: #4338ca; }
+  .btn-admins { background: #0284c7; color: #ffffff; }
+  .btn-admins:hover { background: #0369a1; }
+  .admin-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    padding: 0.2rem 0.5rem;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    margin: 0.15rem;
+    color: #1e293b;
+  }
+
+  /* Modal Styles */
+  .cp-modal-backdrop {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(15, 23, 42, 0.6);
+    backdrop-filter: blur(4px);
+    z-index: 1050;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+  }
+  .cp-modal {
+    background: #ffffff;
+    border-radius: 16px;
+    max-width: 680px;
+    width: 100%;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1);
+    overflow: hidden;
+  }
+  .cp-modal-header {
+    padding: 1.25rem 1.5rem;
+    border-bottom: 1px solid #e2e8f0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #f8fafc;
+  }
+  .cp-modal-header h3 {
+    margin: 0;
+    font-size: 1.2rem;
+    font-weight: 700;
+    color: #0f172a;
+  }
+  .cp-modal-close {
+    background: none;
+    border: none;
+    font-size: 1.25rem;
+    color: #64748b;
+    cursor: pointer;
+  }
+  .cp-modal-body {
+    padding: 1.5rem;
+    overflow-y: auto;
+  }
+  .cp-modal-footer {
+    padding: 1rem 1.5rem;
+    border-top: 1px solid #e2e8f0;
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.75rem;
+    background: #f8fafc;
+  }
+
+  /* Feature Toggles Grid */
+  .feature-toggle-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 1rem;
+  }
+  .feature-toggle-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.85rem 1rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    background: #ffffff;
+    transition: all 0.2s;
+  }
+  .feature-toggle-item:hover {
+    border-color: #cbd5e1;
+    background: #f8fafc;
+  }
+  .feature-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+  .feature-name {
+    font-weight: 600;
+    font-size: 0.875rem;
+    color: #1e293b;
+  }
+  .feature-desc {
+    font-size: 0.75rem;
+    color: #64748b;
+  }
+
+  /* Toggle Switch */
+  .switch {
+    position: relative;
+    display: inline-block;
+    width: 44px;
+    height: 24px;
+    flex-shrink: 0;
+  }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; cursor: pointer;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background-color: #cbd5e1;
+    transition: .25s;
+    border-radius: 24px;
+  }
+  .slider:before {
+    position: absolute; content: "";
+    height: 18px; width: 18px;
+    left: 3px; bottom: 3px;
+    background-color: white;
+    transition: .25s;
+    border-radius: 50%;
+  }
+  input:checked + .slider { background-color: #4f46e5; }
+  input:checked + .slider:before { transform: translateX(20px); }
+
+  .form-group-cp {
+    margin-bottom: 1rem;
+  }
+  .form-group-cp label {
+    display: block;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #334155;
+    margin-bottom: 0.35rem;
+  }
+  .form-group-cp input, .form-group-cp select {
+    width: 100%;
+    padding: 0.6rem 0.85rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    color: #0f172a;
+    box-sizing: border-box;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="cp-container">
+  
+  <!-- Header -->
+  <div class="cp-header">
+    <div class="cp-title">
+      <h1>SaaS Control Panel & College Licensing</h1>
+      <p>Configure which modules each client college can access and manage their College Admins.</p>
+    </div>
+    <div>
+      <a href="{% url 'admin_college' %}" class="btn-action" style="background: #0f172a; color: #ffffff; padding: 0.65rem 1.25rem;">
+        <i class="fa-solid fa-school"></i> Manage Colleges & Courses
+      </a>
+    </div>
+  </div>
+
+  <!-- Stats Grid -->
+  <div class="cp-stats-grid">
+    <div class="cp-stat-card">
+      <div class="cp-stat-icon" style="background: #e0e7ff; color: #4338ca;">
+        <i class="fa-solid fa-university"></i>
+      </div>
+      <div>
+        <div class="cp-stat-val">{{ total_colleges }}</div>
+        <div class="cp-stat-lbl">Client Institutions</div>
+      </div>
+    </div>
+    <div class="cp-stat-card">
+      <div class="cp-stat-icon" style="background: #dcfce7; color: #15803d;">
+        <i class="fa-solid fa-circle-check"></i>
+      </div>
+      <div>
+        <div class="cp-stat-val">{{ active_subscriptions|default:total_colleges }}</div>
+        <div class="cp-stat-lbl">Active Subscriptions</div>
+      </div>
+    </div>
+    <div class="cp-stat-card">
+      <div class="cp-stat-icon" style="background: #fef3c7; color: #b45309;">
+        <i class="fa-solid fa-circle-pause"></i>
+      </div>
+      <div>
+        <div class="cp-stat-val">{{ paused_subscriptions|default:"0" }} <span style="font-size:1rem; font-weight:500; color:#ef4444;">/ {{ expired_subscriptions|default:"0" }}</span></div>
+        <div class="cp-stat-lbl">Paused / Expired</div>
+      </div>
+    </div>
+    <div class="cp-stat-card">
+      <div class="cp-stat-icon" style="background: #e0f2fe; color: #0284c7;">
+        <i class="fa-solid fa-shield-halved"></i>
+      </div>
+      <div>
+        <div class="cp-stat-val">10 Modules</div>
+        <div class="cp-stat-lbl">Modular Feature Matrix</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Colleges Table Card -->
+  <div class="cp-card">
+    <div class="cp-card-header">
+      <h2>Registered Client Colleges</h2>
+      <span style="font-size: 0.85rem; color: #64748b;">Manage sellable modules, subscription periods, and pause/resume institution access.</span>
+    </div>
+    <div style="overflow-x: auto;">
+      <table class="cp-table">
+        <thead>
+          <tr>
+            <th>College Name</th>
+            <th>Active Modules</th>
+            <th>Students / Capacity</th>
+            <th>College Admins</th>
+            <th>Status &amp; Validity</th>
+            <th>Licensing &amp; Subscription Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in college_data %}
+          <tr id="row-college-{{ item.college.id }}">
+            <td>
+              <div style="font-weight: 700; color: #0f172a; font-size: 0.95rem;">{{ item.college.name }}</div>
+              <div style="font-size: 0.8rem; color: #64748b;">
+                {% if item.college.contact_email %}<i class="fa-regular fa-envelope"></i> {{ item.college.contact_email }}{% endif %}
+                {% if item.college.contact_number %} &bull; {{ item.college.contact_number }}{% endif %}
+              </div>
+            </td>
+            <td>
+              <div style="max-width: 320px;">
+                <span class="badge-feat {% if item.features.enable_exams %}badge-active{% else %}badge-inactive{% endif %}">
+                  <i class="fa-solid fa-file-signature"></i> Exams
+                </span>
+                <span class="badge-feat {% if item.features.enable_practice_tests %}badge-active{% else %}badge-inactive{% endif %}">
+                  <i class="fa-solid fa-list-check"></i> Practice
+                </span>
+                <span class="badge-feat {% if item.features.enable_compiler %}badge-active{% else %}badge-inactive{% endif %}">
+                  <i class="fa-solid fa-code"></i> Compiler
+                </span>
+                <span class="badge-feat {% if item.features.enable_materials %}badge-active{% else %}badge-inactive{% endif %}">
+                  <i class="fa-solid fa-book"></i> Materials
+                </span>
+                <span class="badge-feat {% if item.features.enable_company_prep %}badge-active{% else %}badge-inactive{% endif %}">
+                  <i class="fa-solid fa-briefcase"></i> Prep
+                </span>
+                <span class="badge-feat {% if item.features.enable_resumes %}badge-active{% else %}badge-inactive{% endif %}">
+                  <i class="fa-solid fa-file-lines"></i> Resumes
+                </span>
+                <span class="badge-feat {% if item.features.enable_tpo %}badge-active{% else %}badge-inactive{% endif %}">
+                  <i class="fa-solid fa-user-tie"></i> TPO
+                </span>
+                <span class="badge-feat {% if item.features.enable_trainer_sessions %}badge-active{% else %}badge-inactive{% endif %}">
+                  <i class="fa-solid fa-chalkboard-user"></i> Sessions
+                </span>
+                <span class="badge-feat {% if item.features.enable_attendance %}badge-active{% else %}badge-inactive{% endif %}">
+                  <i class="fa-solid fa-clipboard-user"></i> Attendance
+                </span>
+              </div>
+            </td>
+            <td>
+              <div style="font-weight: 600; color: #0f172a;">{{ item.student_count }} Students</div>
+              <div style="font-size: 0.75rem; color: #64748b;">
+                Limit: {% if item.features.max_students > 0 %}{{ item.features.max_students }}{% else %}Unlimited{% endif %}
+              </div>
+            </td>
+            <td>
+              <div>
+                {% for adm in item.admins %}
+                <span class="admin-tag" title="{{ adm.user.email }}">
+                  <i class="fa-solid fa-user-shield"></i> {{ adm.user.first_name }}
+                </span>
+                {% empty %}
+                <span style="font-size: 0.8rem; color: #94a3b8; font-style: italic;">No Admin assigned</span>
+                {% endfor %}
+              </div>
+            </td>
+            <td>
+              {% if item.features.subscription_status == 'active' %}
+                <span class="badge-status-on"><i class="fa-solid fa-circle-check"></i> Active</span>
+                {% if item.features.subscription_end %}
+                  <div style="font-size: 0.76rem; color: #059669; font-weight: 600; margin-top: 4px;">
+                    <i class="fa-regular fa-calendar-check"></i> Till {{ item.features.subscription_end|date:"d M Y" }}
+                  </div>
+                  <div style="font-size: 0.72rem; color: #64748b;">
+                    {% if item.features.days_remaining is not None %}
+                      ({{ item.features.days_remaining }} days left)
+                    {% endif %}
+                  </div>
+                {% else %}
+                  <div style="font-size: 0.72rem; color: #64748b; margin-top: 4px;">
+                    <i class="fa-solid fa-infinity"></i> Perpetual Plan
+                  </div>
+                {% endif %}
+              {% elif item.features.subscription_status == 'paused' %}
+                <span class="badge-status-paused">
+                  <i class="fa-solid fa-circle-pause"></i> Paused
+                </span>
+                <div style="font-size: 0.76rem; color: #b45309; font-weight: 600; margin-top: 4px;">Access Suspended</div>
+                {% if item.features.subscription_end %}
+                  <div style="font-size: 0.72rem; color: #64748b;">
+                    Ends: {{ item.features.subscription_end|date:"d M Y" }}
+                  </div>
+                {% endif %}
+              {% else %}
+                <span class="badge-status-off">
+                  <i class="fa-solid fa-clock-rotate-left"></i> Expired
+                </span>
+                <div style="font-size: 0.76rem; color: #dc2626; font-weight: 600; margin-top: 4px;">
+                  Ended {{ item.features.subscription_end|date:"d M Y" }}
+                </div>
+              {% endif %}
+            </td>
+            <td>
+              <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center;">
+                {% if item.features.subscription_status == 'active' %}
+                  <button type="button" class="btn-action"
+                          style="background: #f59e0b; color: #ffffff;"
+                          onclick="toggleSubscriptionQuick('{{ item.college.id }}', 'pause', '{{ item.college.name|escapejs }}')"
+                          title="Pause institution access">
+                    <i class="fa-solid fa-pause"></i> Pause
+                  </button>
+                {% elif item.features.subscription_status == 'paused' %}
+                  <button type="button" class="btn-action"
+                          style="background: #10b981; color: #ffffff;"
+                          onclick="toggleSubscriptionQuick('{{ item.college.id }}', 'resume', '{{ item.college.name|escapejs }}')"
+                          title="Resume institution access">
+                    <i class="fa-solid fa-play"></i> Resume
+                  </button>
+                {% else %}
+                  <button type="button" class="btn-action"
+                          style="background: #ef4444; color: #ffffff;"
+                          onclick="openSubscriptionModal('{{ item.college.id }}', '{{ item.college.name|escapejs }}')"
+                          title="Renew expired subscription">
+                    <i class="fa-solid fa-calendar-plus"></i> Renew
+                  </button>
+                {% endif %}
+
+                <button type="button" class="btn-action"
+                        style="background: #0ea5e9; color: #ffffff;"
+                        onclick="openSubscriptionModal('{{ item.college.id }}', '{{ item.college.name|escapejs }}')"
+                        title="Manage subscription period dates">
+                  <i class="fa-solid fa-calendar-days"></i> Period
+                </button>
+
+                <button type="button" class="btn-action btn-features"
+                        onclick="openFeatureModal('{{ item.college.id }}', '{{ item.college.name|escapejs }}')"
+                        title="Toggle modules matrix">
+                  <i class="fa-solid fa-sliders"></i> Features
+                </button>
+
+                <button type="button" class="btn-action btn-admins"
+                        onclick="openAdminModal('{{ item.college.id }}', '{{ item.college.name|escapejs }}')"
+                        title="Provision college admins">
+                  <i class="fa-solid fa-user-plus"></i> Admins
+                </button>
+              </div>
+            </td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="6" style="text-align: center; padding: 3rem; color: #94a3b8;">
+              No colleges found. Go to <a href="{% url 'admin_college' %}">College Management</a> to add your first client college.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ================= MODAL: FEATURE CONFIGURATION ================= -->
+<div id="featureModal" class="cp-modal-backdrop">
+  <div class="cp-modal">
+    <div class="cp-modal-header">
+      <div>
+        <h3 id="featModalCollegeTitle">Configure Modules</h3>
+        <span style="font-size: 0.8rem; color: #64748b;">Toggle feature access for this institution.</span>
+      </div>
+      <button class="cp-modal-close" onclick="closeFeatureModal()">&times;</button>
+    </div>
+    <div class="cp-modal-body">
+      <form id="featureConfigForm">
+        <input type="hidden" id="featCollegeId">
+
+        <!-- Master Status, Period & Limit -->
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 1.25rem; margin-bottom: 1.25rem;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+            <div>
+              <span style="font-weight: 700; color: #0f172a; font-size: 0.95rem;">Institution Subscription Active</span>
+              <div style="font-size: 0.75rem; color: #64748b;">Disabling pauses portal access for all students and staff in this college.</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="feat_is_active">
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <!-- Subscription Dates -->
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 0.75rem;">
+            <div class="form-group-cp" style="margin-bottom: 0;">
+              <label for="feat_subscription_start">Subscription Start Date</label>
+              <input type="date" id="feat_subscription_start">
+            </div>
+            <div class="form-group-cp" style="margin-bottom: 0;">
+              <label for="feat_subscription_end">Subscription Expiry / End Date</label>
+              <input type="date" id="feat_subscription_end">
+            </div>
+          </div>
+
+          <!-- Quick Presets -->
+          <div style="margin-bottom: 1rem;">
+            <label style="display:block; font-size:0.75rem; font-weight:600; color:#64748b; margin-bottom:0.3rem;">
+              Quick Extend / Set Expiry:
+            </label>
+            <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
+              <button type="button" class="btn-preset" onclick="applyDatePreset(30, 'feat_subscription_end', 'feat_subscription_start')">+1 Mo</button>
+              <button type="button" class="btn-preset" onclick="applyDatePreset(90, 'feat_subscription_end', 'feat_subscription_start')">+3 Mo</button>
+              <button type="button" class="btn-preset" onclick="applyDatePreset(180, 'feat_subscription_end', 'feat_subscription_start')">+6 Mo</button>
+              <button type="button" class="btn-preset" onclick="applyDatePreset(365, 'feat_subscription_end', 'feat_subscription_start')">+1 Yr</button>
+              <button type="button" class="btn-preset" onclick="applyDatePreset(0, 'feat_subscription_end', 'feat_subscription_start')">No Expiry (Perpetual)</button>
+            </div>
+          </div>
+
+          <div class="form-group-cp" style="margin-bottom: 0;">
+            <label for="feat_max_students">Maximum Allowed Students (0 for Unlimited)</label>
+            <input type="number" id="feat_max_students" min="0" value="1000">
+          </div>
+        </div>
+
+        <h4 style="font-size: 0.9rem; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.05em; margin: 1.25rem 0 0.75rem 0;">
+          Purchased Module Access Matrix
+        </h4>
+
+        <div class="feature-toggle-grid">
+          <!-- Exams -->
+          <div class="feature-toggle-item">
+            <div class="feature-info">
+              <span class="feature-name">Online Exams & Assessments</span>
+              <span class="feature-desc">Scheduled tests, monitor, proctoring</span>
+            </div>
+            <label class="switch"><input type="checkbox" id="feat_enable_exams"><span class="slider"></span></label>
+          </div>
+
+          <!-- Practice Tests -->
+          <div class="feature-toggle-item">
+            <div class="feature-info">
+              <span class="feature-name">Practice Tests</span>
+              <span class="feature-desc">Self-learning MCQs & topic drills</span>
+            </div>
+            <label class="switch"><input type="checkbox" id="feat_enable_practice_tests"><span class="slider"></span></label>
+          </div>
+
+          <!-- Pre-Assessment -->
+          <div class="feature-toggle-item">
+            <div class="feature-info">
+              <span class="feature-name">Pre-Assessment (Diagnostic)</span>
+              <span class="feature-desc">One-time entry assessment</span>
+            </div>
+            <label class="switch"><input type="checkbox" id="feat_enable_pre_assessment"><span class="slider"></span></label>
+          </div>
+
+          <!-- Course Materials -->
+          <div class="feature-toggle-item">
+            <div class="feature-info">
+              <span class="feature-name">Materials & Modules</span>
+              <span class="feature-desc">Domain modules, notes, slides</span>
+            </div>
+            <label class="switch"><input type="checkbox" id="feat_enable_materials"><span class="slider"></span></label>
+          </div>
+
+          <!-- Compiler -->
+          <div class="feature-toggle-item">
+            <div class="feature-info">
+              <span class="feature-name">Online Code Compiler</span>
+              <span class="feature-desc">Multi-language coding sandbox</span>
+            </div>
+            <label class="switch"><input type="checkbox" id="feat_enable_compiler"><span class="slider"></span></label>
+          </div>
+
+          <!-- Company Prep -->
+          <div class="feature-toggle-item">
+            <div class="feature-info">
+              <span class="feature-name">Company Placement Prep</span>
+              <span class="feature-desc">Company question bank & tests</span>
+            </div>
+            <label class="switch"><input type="checkbox" id="feat_enable_company_prep"><span class="slider"></span></label>
+          </div>
+
+          <!-- Resumes -->
+          <div class="feature-toggle-item">
+            <div class="feature-info">
+              <span class="feature-name">Resume Builder & Analysis</span>
+              <span class="feature-desc">Resume parsing and downloads</span>
+            </div>
+            <label class="switch"><input type="checkbox" id="feat_enable_resumes"><span class="slider"></span></label>
+          </div>
+
+          <!-- TPO Portal -->
+          <div class="feature-toggle-item">
+            <div class="feature-info">
+              <span class="feature-name">TPO Placement Portal</span>
+              <span class="feature-desc">Placement officer analytics & drives</span>
+            </div>
+            <label class="switch"><input type="checkbox" id="feat_enable_tpo"><span class="slider"></span></label>
+          </div>
+
+          <!-- Trainer Sessions -->
+          <div class="feature-toggle-item">
+            <div class="feature-info">
+              <span class="feature-name">Trainer Scheduling & Reports</span>
+              <span class="feature-desc">Session schedules, daily logs</span>
+            </div>
+            <label class="switch"><input type="checkbox" id="feat_enable_trainer_sessions"><span class="slider"></span></label>
+          </div>
+
+          <!-- Attendance -->
+          <div class="feature-toggle-item">
+            <div class="feature-info">
+              <span class="feature-name">Attendance Tracking</span>
+              <span class="feature-desc">Batch and session attendance</span>
+            </div>
+            <label class="switch"><input type="checkbox" id="feat_enable_attendance"><span class="slider"></span></label>
+          </div>
+        </div>
+      </form>
+    </div>
+    <div class="cp-modal-footer">
+      <button type="button" class="btn-action" style="background: #e2e8f0; color: #334155;" onclick="closeFeatureModal()">Cancel</button>
+      <button type="button" class="btn-action btn-features" onclick="saveFeatureConfig()"><i class="fa-solid fa-save"></i> Save Licensing</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= MODAL: QUICK SUBSCRIPTION & PERIOD ================= -->
+<div id="subscriptionModal" class="cp-modal-backdrop">
+  <div class="cp-modal" style="max-width: 520px;">
+    <div class="cp-modal-header">
+      <div>
+        <h3 id="subModalCollegeTitle">Manage Subscription</h3>
+        <span style="font-size: 0.8rem; color: #64748b;">Pause, resume, or extend institution license period.</span>
+      </div>
+      <button class="cp-modal-close" onclick="closeSubscriptionModal()">&times;</button>
+    </div>
+    <div class="cp-modal-body">
+      <form id="subscriptionPeriodForm" onsubmit="saveSubscriptionPeriod(event)">
+        <input type="hidden" id="subCollegeId">
+
+        <!-- Status Card -->
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 1rem 1.25rem; margin-bottom: 1.25rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div>
+              <div style="font-size: 0.78rem; color: #64748b; font-weight: 600; text-transform: uppercase;">Current Status</div>
+              <div id="subCurrentStatusBadge" style="margin-top: 4px;">
+                <span class="badge-status-on"><i class="fa-solid fa-circle-check"></i> Active</span>
+              </div>
+            </div>
+            <div>
+              <button type="button" id="subQuickToggleBtn" class="btn-action" style="background:#f59e0b; color:#fff; font-size:0.85rem;" onclick="subModalTogglePauseResume()">
+                <i class="fa-solid fa-pause"></i> Pause Access
+              </button>
+            </div>
+          </div>
+          <div id="subDaysRemainingText" style="font-size: 0.8rem; color: #059669; margin-top: 8px; font-weight: 500;"></div>
+        </div>
+
+        <!-- Period Dates -->
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 1rem;">
+          <div class="form-group-cp" style="margin-bottom:0;">
+            <label for="sub_start_date">Start Date</label>
+            <input type="date" id="sub_start_date">
+          </div>
+          <div class="form-group-cp" style="margin-bottom:0;">
+            <label for="sub_end_date">Expiry / End Date</label>
+            <input type="date" id="sub_end_date">
+          </div>
+        </div>
+
+        <!-- Quick Extension Presets -->
+        <div style="margin-bottom: 1.25rem;">
+          <label style="display:block; font-size:0.8rem; font-weight:600; color:#475569; margin-bottom:0.4rem;">
+            Quick Extension Presets:
+          </label>
+          <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+            <button type="button" class="btn-preset" onclick="applyDatePreset(30, 'sub_end_date', 'sub_start_date')">+1 Month</button>
+            <button type="button" class="btn-preset" onclick="applyDatePreset(90, 'sub_end_date', 'sub_start_date')">+3 Months</button>
+            <button type="button" class="btn-preset" onclick="applyDatePreset(180, 'sub_end_date', 'sub_start_date')">+6 Months</button>
+            <button type="button" class="btn-preset" onclick="applyDatePreset(365, 'sub_end_date', 'sub_start_date')">+1 Year</button>
+            <button type="button" class="btn-preset" onclick="applyDatePreset(0, 'sub_end_date', 'sub_start_date')">No Expiry (Perpetual)</button>
+          </div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid #e2e8f0; padding-top:1rem; margin-top:1rem;">
+          <button type="button" class="btn-action" style="background:#e2e8f0; color:#334155;" onclick="closeSubscriptionModal()">Cancel</button>
+          <button type="submit" class="btn-action" style="background:#008037; color:#fff;"><i class="fa-solid fa-check"></i> Save Period</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ================= MODAL: COLLEGE ADMIN CREATION ================= -->
+<div id="adminModal" class="cp-modal-backdrop">
+  <div class="cp-modal">
+    <div class="cp-modal-header">
+      <div>
+        <h3 id="adminModalTitle">College Administrators</h3>
+        <span style="font-size: 0.8rem; color: #64748b;">Create or view admin accounts for this college.</span>
+      </div>
+      <button class="cp-modal-close" onclick="closeAdminModal()">&times;</button>
+    </div>
+    <div class="cp-modal-body">
+      <form id="createCollegeAdminForm" onsubmit="submitCollegeAdmin(event)">
+        <input type="hidden" id="admCollegeId">
+
+        <h4 style="font-size: 0.95rem; font-weight: 700; color: #0f172a; margin-top: 0; margin-bottom: 1rem;">
+          <i class="fa-solid fa-user-plus" style="color: #4f46e5;"></i> Provision New College Admin
+        </h4>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+          <div class="form-group-cp">
+            <label for="adm_name">Full Name *</label>
+            <input type="text" id="adm_name" placeholder="Dr. Sarah Johnson" required>
+          </div>
+          <div class="form-group-cp">
+            <label for="adm_email">Official Email (Username) *</label>
+            <input type="email" id="adm_email" placeholder="admin@college.edu" required>
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+          <div class="form-group-cp">
+            <label for="adm_phone">Contact Phone</label>
+            <input type="text" id="adm_phone" placeholder="+91 9876543210">
+          </div>
+          <div class="form-group-cp">
+            <label for="adm_gender">Gender</label>
+            <select id="adm_gender">
+              <option value="Male">Male</option>
+              <option value="Female">Female</option>
+              <option value="NA">Prefer not to say</option>
+            </select>
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+          <div class="form-group-cp">
+            <label for="adm_designation">Designation</label>
+            <input type="text" id="adm_designation" placeholder="Principal / Dean / LMS In-charge" value="College Administrator">
+          </div>
+          <div class="form-group-cp">
+            <label for="adm_password">Initial Password *</label>
+            <input type="password" id="adm_password" placeholder="Min. 8 characters" required>
+          </div>
+        </div>
+
+        <div style="text-align: right; margin-top: 0.5rem;">
+          <button type="submit" class="btn-action btn-admins" style="padding: 0.65rem 1.25rem;">
+            <i class="fa-solid fa-user-check"></i> Create College Admin
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script>
+  function getCsrfToken() {
+    return '{{ csrf_token }}';
+  }
+
+  // Detect base URL path (/api/admin or /admin-panel)
+  const API_BASE = window.location.pathname.startsWith('/api/admin') ? '/api/admin' : '/admin-panel';
+
+  let currentSubData = {
+    collegeId: '',
+    collegeName: '',
+    isActive: true,
+  };
+
+  // --- Quick Pause / Resume Action ---
+  function toggleSubscriptionQuick(collegeId, action, collegeName) {
+    const isPausing = (action === 'pause');
+    const confirmPrompt = isPausing
+      ? `Are you sure you want to PAUSE the subscription for "${collegeName}"?\n\nAll portal access for students, teachers, and admins belonging to this college will be temporarily suspended.`
+      : `Resume subscription for "${collegeName}"?\n\nPortal access will be immediately restored.`;
+
+    if (!confirm(confirmPrompt)) return;
+
+    fetch(`${API_BASE}/api/control-panel/college/${collegeId}/subscription/`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCsrfToken(),
+      },
+      body: JSON.stringify({ action: action })
+    })
+    .then(res => res.json())
+    .then(data => {
+      if (data.status === 'success') {
+        alert(data.message);
+        window.location.reload();
+      } else {
+        alert('Error: ' + data.message);
+      }
+    })
+    .catch(err => alert('Network error: ' + err));
+  }
+
+  // --- Quick Date Extension Presets ---
+  function applyDatePreset(days, targetEndId, targetStartId) {
+    const startInp = document.getElementById(targetStartId);
+    const endInp = document.getElementById(targetEndId);
+    if (!endInp) return;
+
+    const today = new Date();
+    const todayStr = today.toISOString().split('T')[0];
+
+    if (startInp && !startInp.value) {
+      startInp.value = todayStr;
+    }
+
+    if (days === 0) {
+      endInp.value = '';
+      return;
+    }
+
+    let base = new Date();
+    if (endInp.value) {
+      const currentEnd = new Date(endInp.value);
+      if (!isNaN(currentEnd) && currentEnd > today) {
+        base = currentEnd;
+      }
+    }
+    base.setDate(base.getDate() + days);
+    endInp.value = base.toISOString().split('T')[0];
+  }
+
+  // --- Subscription Period Modal ---
+  function openSubscriptionModal(collegeId, collegeName) {
+    currentSubData.collegeId = collegeId;
+    currentSubData.collegeName = collegeName;
+
+    document.getElementById('subCollegeId').value = collegeId;
+    document.getElementById('subModalCollegeTitle').innerText = 'Manage Subscription: ' + collegeName;
+
+    fetch(`${API_BASE}/api/control-panel/features/${collegeId}/`)
+      .then(res => res.json())
+      .then(data => {
+        if (data.status === 'success') {
+          const f = data.features;
+          currentSubData.isActive = f.is_active;
+
+          document.getElementById('sub_start_date').value = f.subscription_start || '';
+          document.getElementById('sub_end_date').value = f.subscription_end || '';
+
+          const badgeEl = document.getElementById('subCurrentStatusBadge');
+          const toggleBtn = document.getElementById('subQuickToggleBtn');
+          const daysText = document.getElementById('subDaysRemainingText');
+
+          if (f.subscription_status === 'active') {
+            badgeEl.innerHTML = '<span class="badge-status-on"><i class="fa-solid fa-circle-check"></i> Active</span>';
+            toggleBtn.style.background = '#f59e0b';
+            toggleBtn.innerHTML = '<i class="fa-solid fa-pause"></i> Pause Access';
+            if (f.subscription_end) {
+              daysText.innerHTML = `Plan valid till <strong>${f.subscription_end}</strong> (${f.days_remaining} days remaining)`;
+              daysText.style.color = '#059669';
+            } else {
+              daysText.innerHTML = 'Perpetual plan (No expiration date)';
+              daysText.style.color = '#64748b';
+            }
+          } else if (f.subscription_status === 'paused') {
+            badgeEl.innerHTML = '<span class="badge-status-paused"><i class="fa-solid fa-circle-pause"></i> Paused</span>';
+            toggleBtn.style.background = '#10b981';
+            toggleBtn.innerHTML = '<i class="fa-solid fa-play"></i> Resume Access';
+            daysText.innerHTML = 'Access is currently suspended for all users in this institution.';
+            daysText.style.color = '#b45309';
+          } else {
+            badgeEl.innerHTML = '<span class="badge-status-off"><i class="fa-solid fa-clock-rotate-left"></i> Expired</span>';
+            toggleBtn.style.background = '#10b981';
+            toggleBtn.innerHTML = '<i class="fa-solid fa-arrows-rotate"></i> Renew Subscription';
+            daysText.innerHTML = `Plan ended on ${f.subscription_end}. Please choose a preset or end date to renew.`;
+            daysText.style.color = '#dc2626';
+          }
+
+          document.getElementById('subscriptionModal').style.display = 'flex';
+        }
+      })
+      .catch(err => alert('Could not load subscription details: ' + err));
+  }
+
+  function closeSubscriptionModal() {
+    document.getElementById('subscriptionModal').style.display = 'none';
+  }
+
+  function subModalTogglePauseResume() {
+    const action = currentSubData.isActive ? 'pause' : 'resume';
+    toggleSubscriptionQuick(currentSubData.collegeId, action, currentSubData.collegeName);
+  }
+
+  function saveSubscriptionPeriod(e) {
+    e.preventDefault();
+    const collegeId = document.getElementById('subCollegeId').value;
+    const payload = {
+      action: 'set_dates',
+      subscription_start: document.getElementById('sub_start_date').value,
+      subscription_end: document.getElementById('sub_end_date').value,
+    };
+
+    fetch(`${API_BASE}/api/control-panel/college/${collegeId}/subscription/`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCsrfToken(),
+      },
+      body: JSON.stringify(payload)
+    })
+    .then(res => res.json())
+    .then(data => {
+      if (data.status === 'success') {
+        alert(data.message);
+        closeSubscriptionModal();
+        window.location.reload();
+      } else {
+        alert('Error: ' + data.message);
+      }
+    })
+    .catch(err => alert('Network error: ' + err));
+  }
+
+  // --- Feature Modal ---
+  function openFeatureModal(collegeId, collegeName) {
+    document.getElementById('featCollegeId').value = collegeId;
+    document.getElementById('featModalCollegeTitle').innerText = 'Configure Modules: ' + collegeName;
+
+    fetch(`${API_BASE}/api/control-panel/features/${collegeId}/`)
+      .then(res => res.json())
+      .then(data => {
+        if (data.status === 'success') {
+          const f = data.features;
+          document.getElementById('feat_is_active').checked = f.is_active;
+          document.getElementById('feat_subscription_start').value = f.subscription_start || '';
+          document.getElementById('feat_subscription_end').value = f.subscription_end || '';
+          document.getElementById('feat_max_students').value = f.max_students;
+          document.getElementById('feat_enable_exams').checked = f.enable_exams;
+          document.getElementById('feat_enable_practice_tests').checked = f.enable_practice_tests;
+          document.getElementById('feat_enable_pre_assessment').checked = f.enable_pre_assessment;
+          document.getElementById('feat_enable_materials').checked = f.enable_materials;
+          document.getElementById('feat_enable_compiler').checked = f.enable_compiler;
+          document.getElementById('feat_enable_company_prep').checked = f.enable_company_prep;
+          document.getElementById('feat_enable_resumes').checked = f.enable_resumes;
+          document.getElementById('feat_enable_trainer_sessions').checked = f.enable_trainer_sessions;
+          document.getElementById('feat_enable_attendance').checked = f.enable_attendance;
+          document.getElementById('feat_enable_tpo').checked = f.enable_tpo;
+          document.getElementById('featureModal').style.display = 'flex';
+        }
+      })
+      .catch(err => {
+        alert('Could not load feature settings: ' + err);
+      });
+  }
+
+  function closeFeatureModal() {
+    document.getElementById('featureModal').style.display = 'none';
+  }
+
+  function saveFeatureConfig() {
+    const collegeId = document.getElementById('featCollegeId').value;
+    const payload = {
+      is_active: document.getElementById('feat_is_active').checked,
+      subscription_start: document.getElementById('feat_subscription_start').value,
+      subscription_end: document.getElementById('feat_subscription_end').value,
+      max_students: document.getElementById('feat_max_students').value,
+      enable_exams: document.getElementById('feat_enable_exams').checked,
+      enable_practice_tests: document.getElementById('feat_enable_practice_tests').checked,
+      enable_pre_assessment: document.getElementById('feat_enable_pre_assessment').checked,
+      enable_materials: document.getElementById('feat_enable_materials').checked,
+      enable_compiler: document.getElementById('feat_enable_compiler').checked,
+      enable_company_prep: document.getElementById('feat_enable_company_prep').checked,
+      enable_resumes: document.getElementById('feat_enable_resumes').checked,
+      enable_trainer_sessions: document.getElementById('feat_enable_trainer_sessions').checked,
+      enable_attendance: document.getElementById('feat_enable_attendance').checked,
+      enable_tpo: document.getElementById('feat_enable_tpo').checked,
+    };
+
+    fetch(`${API_BASE}/api/control-panel/features/${collegeId}/update/`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCsrfToken(),
+      },
+      body: JSON.stringify(payload)
+    })
+    .then(res => res.json())
+    .then(data => {
+      if (data.status === 'success') {
+        alert(data.message);
+        closeFeatureModal();
+        window.location.reload();
+      } else {
+        alert('Error: ' + data.message);
+      }
+    })
+    .catch(err => alert('Network error: ' + err));
+  }
+
+  // --- Admin Modal ---
+  function openAdminModal(collegeId, collegeName) {
+    document.getElementById('admCollegeId').value = collegeId;
+    document.getElementById('adminModalTitle').innerText = 'Admins for: ' + collegeName;
+    document.getElementById('createCollegeAdminForm').reset();
+    document.getElementById('adminModal').style.display = 'flex';
+  }
+
+  function closeAdminModal() {
+    document.getElementById('adminModal').style.display = 'none';
+  }
+
+  function submitCollegeAdmin(e) {
+    e.preventDefault();
+    const payload = {
+      college_id: document.getElementById('admCollegeId').value,
+      first_name: document.getElementById('adm_name').value,
+      email: document.getElementById('adm_email').value,
+      mobile_number: document.getElementById('adm_phone').value,
+      gender: document.getElementById('adm_gender').value,
+      designation: document.getElementById('adm_designation').value,
+      password: document.getElementById('adm_password').value,
+    };
+
+    fetch(`${API_BASE}/api/control-panel/admin/create/`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCsrfToken(),
+      },
+      body: JSON.stringify(payload)
+    })
+    .then(res => res.json())
+    .then(data => {
+      if (data.status === 'success') {
+        alert(data.message);
+        closeAdminModal();
+        window.location.reload();
+      } else {
+        alert('Error: ' + data.message);
+      }
+    })
+    .catch(err => alert('Network error: ' + err));
+  }
+
+  // Close modals on outside click
+  window.onclick = function(e) {
+    if (e.target.classList.contains('cp-modal-backdrop')) {
+      e.target.style.display = 'none';
+    }
+  }
+</script>
+{% endblock %}
+

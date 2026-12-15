@@ -1,6 +1,7 @@
 from django.utils import timezone
 import json
 import uuid
+from college.permissions import feature_required
 
 def is_valid_uuid(val):
     if not val:
@@ -70,40 +71,7 @@ def tpo_base(request):
 # 🎯 TPO Dashboard View
 @login_required
 @user_passes_test(is_tpo)
-def tpo_dashboard(request):
-    return render(request, "tpo_dashboard.html")
-
-# 📋 Trainer Daily Report View
-@login_required
-@user_passes_test(is_tpo)
-def trainer_daily_report(request):
-    return render(request, "trainer_daily_report_tpo.html")
-
-# 💬 Feedback View
-@login_required
-@user_passes_test(is_tpo)
-def tpo_feedback(request):
-    return render(request, "feedback.html")
-
-# 🧾 Student Attendance View
-@login_required
-@user_passes_test(is_tpo)
-def tpo_student_attendance(request):
-    return render(request, "student_attendance.html")
-
-# CHART Student Performance View
-# (Defined below with full analytics implementation)
-
-# 📁 Student Resume View
-# (Defined below with dynamic filters implementation)
-
-
-
-#---tpo_dashboard view---#
-
-
-@login_required
-@user_passes_test(is_tpo)
+@feature_required('enable_tpo', 'TPO Placement Portal')
 def tpo_dashboard(request):
     """Render the TPO Dashboard — all data scoped to registered college."""
     from trainer.models import TrainerProfile

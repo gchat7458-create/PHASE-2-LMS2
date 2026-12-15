@@ -1,0 +1,140 @@
+{% extends "assessments/base.html" %}
+{% load static exam_tags %}
+{% block title %}{{ attempt.exam.title }} · Prepwise{% endblock %}
+{% block prepwise_content %}
+<div class="exam-shell{% if attempt.is_completed %} exam-results{% endif %}" id="exam-shell">
+  <header class="exam-topbar">
+    <a class="exam-brand" href="{% url 'assessments:home' %}" aria-label="Prepwise dashboard">prepwise<span>.</span></a>
+    <div class="exam-title-group">
+      <span class="exam-company">{{ attempt.exam.company }}</span>
+      <strong>{{ attempt.exam.title }}</strong>
+    </div>
+    {% if not attempt.is_completed %}
+      <div class="exam-top-actions">
+        <div class="exam-clock">
+          <span class="exam-clock-icon" aria-hidden="true">◷</span>
+          <span><small>TIME ELAPSED</small><strong id="exam-timer" data-started-at="{{ attempt.started_at|date:'c' }}">00:00</strong></span>
+        </div>
+        <button class="exam-fullscreen" id="exam-fullscreen" type="button" aria-pressed="false">
+          <span aria-hidden="true">⛶</span><span class="fullscreen-label">Enter fullscreen</span>
+        </button>
+      </div>
+    {% else %}
+      <a class="exam-fullscreen" href="{% url 'assessments:home' %}">Dashboard <span aria-hidden="true">→</span></a>
+    {% endif %}
+  </header>
+
+  {% if attempt.is_completed %}
+    <main class="exam-result-main">
+      <section class="exam-result-hero">
+        <div>
+          <p class="exam-kicker">ASSESSMENT COMPLETE</p>
+          <h1>Your results are ready.</h1>
+          <p class="exam-result-subtitle">{{ attempt.exam.company }} · {{ attempt.exam.title }}</p>
+        </div>
+        <div class="exam-result-score">
+          <span>YOUR SCORE</span>
+          <strong>{{ attempt.score }}<small> / {{ attempt.total_questions }}</small></strong>
+          <span>{{ attempt.score }} correct answer{% if attempt.score != 1 %}s{% endif %} · {% widthratio attempt.score attempt.total_questions 100 %}%</span>
+        </div>
+      </section>
+
+      <div class="review-heading"><div><p class="exam-kicker">ANSWER REVIEW</p><h2>Review your questions</h2></div><span class="review-count">{{ questions|length }} questions</span></div>
+      {% for question in questions %}
+        {% with answer=answers_by_question|get_item:question.pk %}
+          <article class="exam-review-card">
+            <div class="review-question-heading">
+              <span class="review-number">QUESTION {{ forloop.counter }}</span>
+              <span class="review-state{% if not answer %} review-unanswered{% elif answer.is_correct %} review-state-correct{% else %} review-state-wrong{% endif %}">
+                {% if not answer %}Not answered{% elif answer.is_correct %}Correct{% else %}Needs review{% endif %}
+              </span>
+            </div>
+            <h3>{{ question.text }}</h3>
+            {% for letter in "ABCD" %}
+              <div class="exam-review-option {% if letter == question.correct_option %}review-correct{% endif %}">
+                <span class="exam-option-letter">{{ letter }}</span><span>{{ question|option_text:letter }}</span>
+                {% if letter == question.correct_option %}<span class="review-answer-tag">Correct answer</span>{% endif %}
+                {% if answer and answer.selected_option == letter and not answer.is_correct %}<span class="review-answer-tag your-pick">Your answer</span>{% endif %}
+              </div>
+            {% endfor %}
+            {% if question.explanation %}<p class="exam-explanation">{{ question.explanation }}</p>{% endif %}
+          </article>
+        {% endwith %}
+      {% empty %}
+        <div class="exam-empty"><h2>No questions to review</h2><p>This attempt did not contain any questions.</p></div>
+      {% endfor %}
+      <a class="exam-result-back" href="{% url 'assessments:home' %}">Back to dashboard <span aria-hidden="true">→</span></a>
+    </main>
+  {% else %}
+    <div class="exam-progress-wrap">
+      <div class="exam-progress-copy"><span>Assessment progress</span><span><strong id="answered-count">0</strong> of {{ questions|length }} answered</span></div>
+      <div class="exam-progress-track" role="progressbar" aria-label="Questions answered" aria-valuemin="0" aria-valuemax="{{ questions|length }}" aria-valuenow="0" id="exam-progress"><span></span></div>
+    </div>
+
+    <form method="post" class="exam-workspace" id="exam-form" data-total="{{ questions|length }}">
+      {% csrf_token %}
+      <noscript><div class="exam-noscript">JavaScript is off. All questions are shown below so you can still complete and submit the exam.</div></noscript>
+      <aside class="exam-navigator">
+        <div class="navigator-heading"><div><p class="exam-kicker">YOUR EXAM</p><h2>Questions</h2></div><span class="navigator-total">{{ questions|length }}</span></div>
+        <p class="navigator-help">Choose a question to move around. Your answers stay selected as you go.</p>
+        <nav class="question-grid" aria-label="Question navigation">
+          {% for question in questions %}
+            <button type="button" class="question-nav-button{% if forloop.first %} is-current{% endif %}" data-question-index="{{ forloop.counter0 }}" aria-label="Go to question {{ forloop.counter }}"{% if forloop.first %} aria-current="step"{% endif %}>
+              <span>{{ forloop.counter }}</span><i aria-hidden="true">✓</i>
+            </button>
+          {% empty %}
+            <p class="navigator-help">No questions were added to this exam.</p>
+          {% endfor %}
+        </nav>
+        <div class="navigator-legend"><span><i class="legend-current"></i> Current</span><span><i class="legend-answered"></i> Answered</span><span><i class="legend-unanswered"></i> Not answered</span></div>
+        <div class="suggested-time"><span aria-hidden="true">◷</span><p><strong>Suggested time</strong><small>{{ attempt.exam.duration_minutes }} minutes · untimed</small></p></div>
+      </aside>
+
+      <main class="exam-question-main">
+        {% for question in questions %}
+          <fieldset class="exam-question{% if forloop.first %} is-current{% endif %}" data-exam-question="{{ forloop.counter0 }}"{% if not forloop.first %} hidden{% endif %}>
+            <legend class="exam-question-number">QUESTION {{ forloop.counter }} <span>OF {{ questions|length }}</span></legend>
+            <h1 tabindex="-1">{{ question.text }}</h1>
+            <p class="exam-instruction">Select one answer</p>
+            <div class="exam-choices">
+              {% for letter in "ABCD" %}
+                <label class="exam-answer-choice">
+                  <input type="radio" name="question_{{ question.pk }}" value="{{ letter }}" aria-label="Option {{ letter }}">
+                  <span class="exam-option-letter">{{ letter }}</span>
+                  <span class="exam-choice-text">{{ question|option_text:letter }}</span>
+                  <span class="exam-choice-check" aria-hidden="true">✓</span>
+                </label>
+              {% endfor %}
+            </div>
+          </fieldset>
+        {% empty %}
+          <div class="exam-empty"><h2>No questions available</h2><p>Please contact your administrator before submitting this exam.</p></div>
+        {% endfor %}
+
+        {% if questions %}
+          <div class="exam-question-navigation">
+            <button type="button" class="exam-previous" id="previous-question" disabled><span aria-hidden="true">←</span> Previous</button>
+            <span class="exam-page-indicator"><strong id="current-question-number">1</strong> / {{ questions|length }}</span>
+            <button type="button" class="exam-next" id="next-question">Next question <span aria-hidden="true">→</span></button>
+          </div>
+        {% endif %}
+      </main>
+    </form>
+
+    {% if questions %}
+      <footer class="exam-bottom-bar">
+        <span class="exam-save-note"><span class="save-dot"></span> Answers stay selected while you move between questions</span>
+        <button class="exam-submit" id="submit-exam" type="submit" form="exam-form">Review &amp; submit exam <span aria-hidden="true">→</span></button>
+      </footer>
+    {% endif %}
+    <p class="exam-announcement" id="exam-announcement" role="status" aria-live="polite"></p>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+  {% if not attempt.is_completed %}
+    <noscript><style>.exam-question[hidden]{display:block!important}.question-nav-button,.exam-question-navigation,.exam-fullscreen{display:none!important}.exam-workspace{grid-template-columns:1fr!important}.exam-question-main{display:grid;gap:18px}</style></noscript>
+    <script src="{% static 'assessments/speech_voice.js' %}?v=20261211-shared-indian-voice" defer></script>
+    <script src="{% static 'assessments/exam.js' %}?v=20261211-shared-indian-voice" defer></script>
+  {% endif %}
+{% endblock %}

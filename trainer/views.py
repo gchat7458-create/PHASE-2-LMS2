@@ -1,5 +1,6 @@
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required, user_passes_test
+from college.permissions import feature_required
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import JsonResponse, HttpResponse, HttpResponseForbidden, HttpResponseBadRequest
 from django.utils import timezone
@@ -29,11 +30,12 @@ from django.core.files.base import ContentFile
 def is_trainer(user):
     return user.is_authenticated and user.role == 'trainer'
 def is_admin(user):
-    return user.is_authenticated and user.role == 'admin'
+    return user.is_authenticated and user.role in ('admin', 'college_admin')
 
 
 @login_required
 @user_passes_test(is_trainer)
+@feature_required('enable_trainer_sessions', 'Trainer Sessions & Scheduling')
 def trainer_dashboard(request):
     trainer_profile = TrainerProfile.objects.get(user=request.user)
     

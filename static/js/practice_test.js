@@ -777,7 +777,7 @@
           compilerWrapper.style.marginBottom = "30px";
           questionContainer.appendChild(compilerWrapper);
 
-          practiceCompilers[q.id] = new ExamCompiler(`practice-compiler-container-${q.id}`, q.id, q, '/practicetest/api/compile-code/', 'practiceCompilers');
+          practiceCompilers[q.id] = new ExamCompiler(`practice-compiler-container-${q.id}`, q.id, q, '/practicetest/api/compile-code/', 'practiceCompilers', '/exam/api/compile-code/');
         }
       });
 

@@ -1,5 +1,6 @@
 from django.shortcuts import get_object_or_404, render
 from django.contrib.auth.decorators import login_required, user_passes_test
+from django.core.exceptions import PermissionDenied
 from django.http import JsonResponse
 from django.views.decorators.http import require_POST
 from django.views.decorators.csrf import csrf_exempt
@@ -21,12 +22,15 @@ from django.utils import timezone
 logger = logging.getLogger(__name__)
 
 
-def is_admin(user):
+def is_super_admin(user):
     return user.is_authenticated and user.role == 'admin'
+
+def is_admin(user):
+    return user.is_authenticated and user.role in ('admin', 'college_admin')
 
 # OK Update College
 @login_required
-@user_passes_test(is_admin)
+@user_passes_test(is_super_admin)
 @require_POST
 def api_update_college(request, pk):
     try:
@@ -51,7 +55,7 @@ def api_update_college(request, pk):
 
 # OK Delete College
 @login_required
-@user_passes_test(is_admin)
+@user_passes_test(is_super_admin)
 @require_POST
 def delete_college(request, pk):
     try:
@@ -63,7 +67,7 @@ def delete_college(request, pk):
 
 # OK Add College
 @login_required
-@user_passes_test(is_admin)
+@user_passes_test(is_super_admin)
 @require_POST
 def add_college(request):
     try:
@@ -100,6 +104,10 @@ def add_college(request):
 
 
 def get_colleges(request):
+    if request.user.is_authenticated and request.user.role == 'college_admin':
+        profile = getattr(request.user, 'college_admin_profile', None)
+        if profile and profile.college:
+            return JsonResponse([{'id': str(profile.college.id), 'name': profile.college.name}], safe=False)
     data = list(College.objects.values('id', 'name'))
     return JsonResponse(data, safe=False)
 
@@ -303,6 +311,11 @@ def get_sections(request):
 @login_required
 @user_passes_test(is_admin)
 def get_college_mappings(request, college_id):
+    if request.user.role in ('college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+        if user_col and str(user_col.id) != str(college_id):
+            return JsonResponse({'status': 'success', 'mappings': []})
     from .models import CollegeCourse
     college_courses = CollegeCourse.objects.filter(college_id=college_id).select_related('course')
     mappings = []
@@ -381,6 +394,11 @@ from django.http import JsonResponse
 @login_required
 @user_passes_test(is_admin)
 def get_college_student_groups(request, college_id):
+    if request.user.role in ('college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+        if user_col and str(user_col.id) != str(college_id):
+            return JsonResponse({"groups": []})
 
     groups = (
         StudentProfile.objects
@@ -413,6 +431,12 @@ def get_college_student_groups(request, college_id):
 def get_students_by_group(request):
 
     college = request.GET.get("college")
+    if request.user.role in ('college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+        if user_col and str(user_col.id) != str(college):
+            return JsonResponse({"students": []})
+
     year = request.GET.get("year")
     semester = request.GET.get("semester")
     section = request.GET.get("section")
@@ -450,6 +474,11 @@ def get_students_by_group(request):
 @login_required
 @user_passes_test(is_admin)
 def college_students_page(request, college_id):
+    if request.user.role in ('college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+        if user_col and str(user_col.id) != str(college_id):
+            raise PermissionDenied("You do not have permission to view students from another college.")
 
     college = get_object_or_404(College, id=college_id)
 
@@ -505,6 +534,11 @@ def college_students_page(request, college_id):
 @login_required
 @user_passes_test(is_admin)
 def college_students_list(request, college_id, year, semester, section, course, batch_year):
+    if request.user.role in ('college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+        if user_col and str(user_col.id) != str(college_id):
+            raise PermissionDenied("You do not have permission to view students from another college.")
 
     college = get_object_or_404(College, id=college_id)
 

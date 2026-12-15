@@ -3,7 +3,8 @@ from django.contrib.auth.decorators import login_required, user_passes_test
 from django.http import JsonResponse, HttpResponse
 from django.views.decorators.http import require_POST, require_http_methods, require_GET
 from django.views.decorators.csrf import csrf_exempt
-from .models import Exam, ExamQuestion, ScheduledExam, ExamResult
+from django.db.models import Q
+from .models import Exam, ExamQuestion, ScheduledExam, ExamResult, AIQuestionBank
 from .forms import ExamForm, ExamQuestionForm, ScheduleExamForm
 from .device_detector import parse_device_info
 import json
@@ -439,7 +440,7 @@ def _parse_test_cases(val, row=None):
 
 
 def is_admin(user):
-    return user.is_authenticated and user.role == 'admin'
+    return user.is_authenticated and user.role in ('admin', 'college_admin', 'faculty')
 
 def is_trainer(user):
     return user.is_authenticated and user.role == 'trainer'
@@ -448,7 +449,7 @@ def is_tpo(user):
     return user.is_authenticated and user.role == 'tpo'
 
 def is_admin_trainer_tpo(user):
-    return user.is_authenticated and user.role in ['admin', 'trainer', 'tpo']
+    return user.is_authenticated and user.role in ['admin', 'college_admin', 'trainer', 'tpo', 'faculty']
 
 def parse_json_fields(data, keys=('options', 'test_cases', 'expected_keywords')):
     """Convert specific keys from JSON-string to list."""
@@ -460,19 +461,60 @@ def parse_json_fields(data, keys=('options', 'test_cases', 'expected_keywords'))
                 pass
     return data
 
+def _can_access_exam(user, exam):
+    if not user.is_authenticated:
+        return False
+    if user.role not in ('college_admin', 'faculty'):
+        return True
+    from college.permissions import get_user_college
+    college = get_user_college(user)
+    if not college:
+        return False
+    if exam.created_by == user:
+        return True
+    creator_col = get_user_college(exam.created_by) if exam.created_by else None
+    if creator_col and creator_col == college:
+        return True
+    if exam.schedules.filter(college=college).exists():
+        return True
+    return False
+
+def _can_access_schedule(user, schedule):
+    if not user.is_authenticated:
+        return False
+    if user.role not in ('college_admin', 'faculty'):
+        return True
+    from college.permissions import get_user_college
+    college = get_user_college(user)
+    if not college:
+        return False
+    return schedule.college == college
+
 @login_required
 @user_passes_test(is_admin)
 def admin_dropdown_data(request):
     from trainer.models import TrainerProfile
     from tpo.models import TpoProfile
+    from college.permissions import get_user_college
     
-    # Use values() to reduce payload
+    user_college = get_user_college(request.user) if request.user.is_authenticated and request.user.role in ('college_admin', 'faculty') else None
+    
+    if user_college:
+        colleges = [{'id': str(user_college.id), 'name': user_college.name}]
+        mapped_courses = Course.objects.filter(college_courses__college=user_college).values('id', 'name')
+        courses = list(mapped_courses) if mapped_courses.exists() else list(Course.objects.values('id', 'name'))
+        trainers_qs = TrainerProfile.objects.filter(Q(college=user_college) | Q(college__isnull=True))
+        tpos_qs = TpoProfile.objects.filter(college=user_college)
+    else:
+        colleges = list(College.objects.filter(is_active=True).values('id', 'name'))
+        courses = list(Course.objects.values('id', 'name'))
+        trainers_qs = TrainerProfile.objects.all()
+        tpos_qs = TpoProfile.objects.all()
+
     domains = list(Domain.objects.values('id', 'domain_name'))
-    colleges = list(College.objects.filter(is_active=True).values('id', 'name'))
-    courses = list(Course.objects.values('id', 'name'))
     sections = list(Section.objects.values('name'))
     trainers = list(
-        TrainerProfile.objects
+        trainers_qs
         .select_related('user')
         .values('user_id', 'user__first_name', 'user__last_name')
     )
@@ -482,7 +524,7 @@ def admin_dropdown_data(request):
         trainer['display_name'] = (f"{first} {last}".strip() or first or f"Trainer {trainer['user_id']}")
 
     tpos = list(
-        TpoProfile.objects
+        tpos_qs
         .select_related('user')
         .values('user_id', 'user__first_name', 'user__last_name')
     )
@@ -509,12 +551,15 @@ def add_exam(request):
         data = json.loads(request.body)
         form = ExamForm(data)
         if form.is_valid():
-            form.save()
-            return JsonResponse({'status': 'success', 'message': 'Exam added successfully'})
+            exam = form.save(commit=False)
+            if request.user.is_authenticated:
+                exam.created_by = request.user
+            exam.save()
+            return JsonResponse({'status': 'success', 'message': 'Exam added successfully', 'exam_id': str(exam.id)})
         else:
             return JsonResponse({'status': 'error', 'message': 'Invalid data', 'errors': form.errors}, status=400)
-    except Exception:
-        return JsonResponse({'status': 'error', 'message': 'Something went wrong. Please try again.'}, status=400)
+    except Exception as e:
+        return JsonResponse({'status': 'error', 'message': f'Something went wrong: {e}'}, status=400)
 
 # Update Exam
 @login_required
@@ -524,6 +569,8 @@ def update_exam(request, pk):
     try:
         data = json.loads(request.body)
         exam = get_object_or_404(Exam, pk=pk)
+        if not _can_access_exam(request.user, exam):
+            return JsonResponse({'status': 'error', 'message': 'Access denied: Exam belongs to another institution.'}, status=403)
         form = ExamForm(data, instance=exam)
         if form.is_valid():
             form.save()
@@ -540,6 +587,8 @@ def update_exam(request, pk):
 def delete_exam(request, pk):
     try:
         exam = get_object_or_404(Exam, pk=pk)
+        if not _can_access_exam(request.user, exam):
+            return JsonResponse({'status': 'error', 'message': 'Access denied: Exam belongs to another institution.'}, status=403)
         exam.delete()
         return JsonResponse({'status': 'success', 'message': 'Exam deleted successfully'})
     except Exception:
@@ -551,6 +600,8 @@ def delete_exam(request, pk):
 def get_exam_questions(request, pk):
     try:
         exam = get_object_or_404(Exam, pk=pk)
+        if not _can_access_exam(request.user, exam):
+            return JsonResponse({'status': 'error', 'message': 'Access denied: Exam belongs to another institution.'}, status=403)
         questions = ExamQuestion.objects.filter(exam=exam)
         q_list = []
         for q in questions:
@@ -568,6 +619,11 @@ def get_exam_questions(request, pk):
                 'expected_output': q.expected_output,
                 'expected_keywords': q.expected_keywords,
                 'min_characters': q.min_characters,
+                'ai_interview_role': q.ai_interview_role,
+                'ai_interview_job_description': q.ai_interview_job_description,
+                'ai_interview_question_limit': q.ai_interview_question_limit,
+                'voice_response_language': q.voice_response_language,
+                'voice_response_rubric': q.voice_response_rubric,
                 'image_url': q.image.url if q.image else None,
             })
         return JsonResponse({'status': 'success', 'questions': q_list})
@@ -580,6 +636,8 @@ def get_exam_questions(request, pk):
 @require_POST
 def add_question(request, exam_id):
     exam = get_object_or_404(Exam, pk=exam_id)
+    if not _can_access_exam(request.user, exam):
+        return JsonResponse({'status': 'error', 'message': 'Access denied: Exam belongs to another institution.'}, status=403)
     if request.content_type.startswith('multipart/form-data'):
         section_tag = request.POST.get("section_tag", "").strip() or request.POST.get("tag", "").strip()
     else:
@@ -592,6 +650,34 @@ def add_question(request, exam_id):
         form = ExamQuestionForm(data)
     if form.is_valid():
         q = form.save(commit=False)
+        if q.type == 'AI_INTERVIEW':
+            q.ai_interview_role = str(
+                request.POST.get("ai_interview_role", "")
+                if request.content_type.startswith('multipart/form-data')
+                else data.get("ai_interview_role", "")
+            ).strip()
+            q.ai_interview_job_description = str(
+                request.POST.get("ai_interview_job_description", "")
+                if request.content_type.startswith('multipart/form-data')
+                else data.get("ai_interview_job_description", "")
+            ).strip()
+            raw_limit = (
+                request.POST.get("ai_interview_question_limit")
+                if request.content_type.startswith('multipart/form-data')
+                else data.get("ai_interview_question_limit")
+            )
+            try:
+                q.ai_interview_question_limit = int(raw_limit)
+            except (TypeError, ValueError):
+                q.ai_interview_question_limit = None
+        if q.type == 'Code' and request.user.role != 'admin':
+            from college.permissions import get_user_college
+            from college.models import CollegeFeatureAccess
+            college = get_user_college(request.user)
+            if college:
+                features = CollegeFeatureAccess.get_for_college(college)
+                if not features.is_subscription_valid() or not getattr(features, 'enable_compiler', True):
+                    return JsonResponse({'status': 'error', 'message': 'Coding Challenge questions cannot be configured because the Online Code Compiler module is disabled for your institution.'}, status=403)
         q.exam = exam
         q.section_tag = section_tag if section_tag else None
         q.save()
@@ -605,6 +691,8 @@ def add_question(request, exam_id):
 @require_POST
 def update_question(request, exam_id, question_id):
     exam = get_object_or_404(Exam, pk=exam_id)
+    if not _can_access_exam(request.user, exam):
+        return JsonResponse({'status': 'error', 'message': 'Access denied: Exam belongs to another institution.'}, status=403)
     question = get_object_or_404(ExamQuestion, pk=question_id, exam=exam)
     if request.content_type.startswith('multipart/form-data'):
         section_tag = request.POST.get("section_tag", "").strip() or request.POST.get("tag", "").strip()
@@ -617,6 +705,34 @@ def update_question(request, exam_id, question_id):
         form = ExamQuestionForm(data, instance=question)
     if form.is_valid():
         q = form.save(commit=False)
+        if q.type == 'AI_INTERVIEW':
+            q.ai_interview_role = str(
+                request.POST.get("ai_interview_role", "")
+                if request.content_type.startswith('multipart/form-data')
+                else data.get("ai_interview_role", "")
+            ).strip()
+            q.ai_interview_job_description = str(
+                request.POST.get("ai_interview_job_description", "")
+                if request.content_type.startswith('multipart/form-data')
+                else data.get("ai_interview_job_description", "")
+            ).strip()
+            raw_limit = (
+                request.POST.get("ai_interview_question_limit")
+                if request.content_type.startswith('multipart/form-data')
+                else data.get("ai_interview_question_limit")
+            )
+            try:
+                q.ai_interview_question_limit = int(raw_limit)
+            except (TypeError, ValueError):
+                q.ai_interview_question_limit = None
+        if q.type == 'Code' and request.user.role != 'admin':
+            from college.permissions import get_user_college
+            from college.models import CollegeFeatureAccess
+            college = get_user_college(request.user)
+            if college:
+                features = CollegeFeatureAccess.get_for_college(college)
+                if not features.is_subscription_valid() or not getattr(features, 'enable_compiler', True):
+                    return JsonResponse({'status': 'error', 'message': 'Coding Challenge questions cannot be configured because the Online Code Compiler module is disabled for your institution.'}, status=403)
         q.section_tag = section_tag if section_tag else None
         q.save()
         return JsonResponse({'status': 'success', 'message': 'Question updated successfully'})
@@ -629,7 +745,10 @@ def update_question(request, exam_id, question_id):
 @require_POST
 def delete_question(request, exam_id, question_id):
     try:
-        question = get_object_or_404(ExamQuestion, pk=question_id, exam__pk=exam_id)
+        exam = get_object_or_404(Exam, pk=exam_id)
+        if not _can_access_exam(request.user, exam):
+            return JsonResponse({'status': 'error', 'message': 'Access denied: Exam belongs to another institution.'}, status=403)
+        question = get_object_or_404(ExamQuestion, pk=question_id, exam=exam)
         question.delete()
         return JsonResponse({'status': 'success', 'message': 'Question deleted successfully'})
     except Exception:
@@ -654,6 +773,8 @@ def schedule_exam(request, exam_id):
         logger.info(f"Content-Type: {request.content_type}")
 
         exam = get_object_or_404(Exam, pk=exam_id)
+        if not _can_access_exam(request.user, exam):
+            return JsonResponse({'status': 'error', 'message': 'Access denied: Exam belongs to another institution.'}, status=403)
         logger.info(f"Exam found: {exam.title}")
 
         data = _parse_request_payload(request)
@@ -667,6 +788,10 @@ def schedule_exam(request, exam_id):
         data["section"] = ",".join(section_values) if section_values else None
 
         colleges = _normalize_list_value(data.get("college"))
+        if request.user.role == 'college_admin':
+            profile = getattr(request.user, 'college_admin_profile', None)
+            if profile and profile.college:
+                colleges = [str(profile.college.id)]
         courses = _normalize_list_value(data.get("course"))
         semesters = []
         years = []
@@ -789,6 +914,18 @@ def schedule_exam(request, exam_id):
 @user_passes_test(is_admin)
 def admin_list_exams(request):
     exams = Exam.objects.select_related('domain').all()
+    if request.user.is_authenticated and request.user.role in ('college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            exams = exams.filter(
+                Q(created_by_id=request.user.id) |
+                Q(created_by__college_admin_profile__college=user_college) |
+                Q(created_by__faculty_profile__college=user_college) |
+                Q(schedules__college=user_college)
+            ).distinct()
+        else:
+            exams = exams.none()
     data = []
     for e in exams:
         data.append({
@@ -818,6 +955,15 @@ def admin_list_scheduled_exams(request):
             .prefetch_related("monitor_trainers__user", "monitor_tpos__user")
             .order_by("-start_datetime")
         )
+
+        if request.user.is_authenticated and request.user.role in ('college_admin', 'faculty'):
+            from college.permissions import get_user_college
+            user_college = get_user_college(request.user)
+            if user_college:
+                schedules = schedules.filter(college=user_college)
+            else:
+                schedules = schedules.none()
+                schedules = schedules.none()
 
         data = []
         for sch in schedules:
@@ -1320,6 +1466,8 @@ def remove_student_exam_attempt(request, result_id):
 def admin_delete_schedule(request, pk):
     try:
         schedule = get_object_or_404(ScheduledExam, pk=pk)
+        if not _can_access_schedule(request.user, schedule):
+            return JsonResponse({'status': 'error', 'message': 'Access denied: Schedule belongs to another institution.'}, status=403)
         schedule.delete()
         return JsonResponse({'status': 'success', 'message': 'Scheduled exam deleted.'})
     except Exception:
@@ -1333,6 +1481,8 @@ def update_scheduled_exam(request, pk):
     try:
         data = _parse_request_payload(request)
         schedule = get_object_or_404(ScheduledExam, pk=pk)
+        if not _can_access_schedule(request.user, schedule):
+            return JsonResponse({'status': 'error', 'message': 'Access denied: Schedule belongs to another institution.'}, status=403)
 
         section_val = data.get("section")
         if isinstance(section_val, list):
@@ -1386,6 +1536,8 @@ def admin_download_exam_paper(request, pk):
     Download the question paper as DOCX. Falls back to TXT if python-docx isn't available.
     """
     exam = get_object_or_404(Exam.objects.select_related("domain"), pk=pk)
+    if not _can_access_exam(request.user, exam):
+        return HttpResponse("Access denied: Exam belongs to another institution.", status=403)
     qs = ExamQuestion.objects.filter(exam=exam).order_by("id")
 
     # DOCX preferred
@@ -1418,6 +1570,10 @@ def admin_download_exam_paper(request, pk):
             elif q.type == "DESC":
                 if q.min_characters:
                     doc.add_paragraph(f"Min Characters: {q.min_characters}")
+            elif q.type == "VOICE":
+                doc.add_paragraph(f"Voice response language: {q.get_voice_response_language_display()}")
+                if q.min_characters:
+                    doc.add_paragraph(f"Minimum transcript characters: {q.min_characters}")
 
             doc.add_paragraph("")  # spacer
 
@@ -1452,6 +1608,10 @@ def admin_download_exam_paper(request, pk):
         elif q.type == "DESC":
             if q.min_characters:
                 buf.write(f"  Min Characters: {q.min_characters}\n")
+        elif q.type == "VOICE":
+            buf.write(f"  Voice response language: {q.get_voice_response_language_display()}\n")
+            if q.min_characters:
+                buf.write(f"  Minimum transcript characters: {q.min_characters}\n")
         buf.write("\n")
     resp = HttpResponse(buf.getvalue(), content_type="text/plain; charset=utf-8")
     resp["Content-Disposition"] = f'attachment; filename="{_normalize_str(exam.title) or "exam"}_paper.txt"'
@@ -1465,7 +1625,7 @@ def admin_bulk_upload_questions(request, exam_id):
     """
     Bulk create questions from CSV, XLSX, or DOCX.
     Expected columns (case-insensitive; extra columns ignored):
-      - type [MCQ|TF|Code|DESC]
+      - type [MCQ|TF|Code|DESC|VOICE]
       - question_text
       - marks
       - negative_mark (optional)
@@ -1474,11 +1634,15 @@ def admin_bulk_upload_questions(request, exam_id):
       - input_example, expected_output               [Code]
       - test_cases (JSON list of {input,output} or tc_inputN/tc_outputN pairs)
       - expected_keywords (JSON array or pipe/comma) [DESC]
-      - min_characters                               [DESC]
+      - min_characters                               [DESC|VOICE]
+      - voice_response_language                      [VOICE; optional, default en-IN]
+      - voice_response_rubric                        [VOICE; required]
       - opt1..opt6 (optional alternative to 'options') [MCQ]
       - tc_input1, tc_output1, tc_input2, tc_output2 ... (up to 10 pairs)
     """
     exam = get_object_or_404(Exam, pk=exam_id)
+    if not _can_access_exam(request.user, exam):
+        return JsonResponse({"status": "error", "message": "Access denied: Exam belongs to another institution."}, status=403)
 
     if "file" not in request.FILES:
         return JsonResponse({"status": "error", "message": "No file uploaded."}, status=400)
@@ -1545,8 +1709,8 @@ def admin_bulk_upload_questions(request, exam_id):
         for idx, row in enumerate(rows, start=2):  # header is row 1
             try:
                 qtype = _normalize_str(g(row, "type")).upper()
-                if qtype not in {"MCQ", "TF", "CODE", "DESC"}:
-                    raise ValueError("Invalid type. Use MCQ/TF/Code/DESC.")
+                if qtype not in {"MCQ", "TF", "CODE", "DESC", "VOICE"}:
+                    raise ValueError("Invalid type. Use MCQ/TF/Code/DESC/VOICE.")
 
                 question_text = g(row, "question_text")
                 if not question_text:
@@ -1562,6 +1726,8 @@ def admin_bulk_upload_questions(request, exam_id):
                 test_cases = None
                 expected_keywords = None
                 min_characters = None
+                voice_response_language = "en-IN"
+                voice_response_rubric = ""
 
                 if qtype == "MCQ":
                     # gather options from 'options' or opt1..opt6
@@ -1603,6 +1769,23 @@ def admin_bulk_upload_questions(request, exam_id):
                     mc = g(row, "min_characters")
                     min_characters = int(float(mc)) if mc else None
 
+                elif qtype == "VOICE":
+                    mc = g(row, "min_characters")
+                    min_characters = int(float(mc)) if mc else None
+                    if min_characters is None or min_characters < 1:
+                        raise ValueError("VOICE requires min_characters of at least 1.")
+                    voice_response_rubric = _normalize_str(
+                        g(row, "voice_response_rubric")
+                    )
+                    if not voice_response_rubric:
+                        raise ValueError("VOICE requires voice_response_rubric grading criteria.")
+                    voice_response_language = _normalize_str(
+                        g(row, "voice_response_language") or "en-IN"
+                    )
+                    if voice_response_language not in dict(ExamQuestion.VOICE_RESPONSE_LANGUAGES):
+                        raise ValueError("Unsupported voice_response_language.")
+                    negative_mark = 0
+
                 bulk.append(ExamQuestion(
                     exam=exam,
                     question_text=question_text,
@@ -1616,6 +1799,8 @@ def admin_bulk_upload_questions(request, exam_id):
                     test_cases=test_cases or None,
                     expected_keywords=expected_keywords or None,
                     min_characters=min_characters,
+                    voice_response_language=voice_response_language,
+                    voice_response_rubric=voice_response_rubric,
                 ))
                 created += 1
 
@@ -1631,6 +1816,184 @@ def admin_bulk_upload_questions(request, exam_id):
     return JsonResponse({"status": "success", "message": f"Uploaded {created} questions."})
 
 
+@login_required
+@user_passes_test(is_admin)
+@require_POST
+def admin_import_ai_questions_to_exam(request, exam_id):
+    """
+    Import questions from the centralized AIQuestionBank into this Exam.
+    Supports preview mode with exact easy/medium/hard breakdown,
+    regeneration, and approval of selected question_ids.
+    """
+    exam = get_object_or_404(Exam, pk=exam_id)
+    if not _can_access_exam(request.user, exam):
+        return JsonResponse({"status": "error", "message": "Access denied: Exam belongs to another institution."}, status=403)
+    try:
+        data = json.loads(request.body.decode('utf-8'))
+    except Exception:
+        data = request.POST
+
+    action = (data.get('action') or '').strip().lower()
+    is_preview = (action == 'preview') or bool(data.get('preview'))
+    selected_ids = data.get('question_ids', [])
+
+    if selected_ids:
+        questions_pool = list(AIQuestionBank.objects.filter(id__in=selected_ids))
+    else:
+        topic = (data.get('topic') or '').strip()
+        qs = AIQuestionBank.objects.all()
+        if topic and topic.lower() != 'all':
+            qs = qs.filter(Q(topic__iexact=topic) | Q(topic__icontains=topic))
+
+        easy_count = int(data.get('easy_count', 0) or 0)
+        medium_count = int(data.get('medium_count', 0) or 0)
+        hard_count = int(data.get('hard_count', 0) or 0)
+
+        if easy_count > 0 or medium_count > 0 or hard_count > 0:
+            pool_easy = list(qs.filter(difficulty='easy').order_by('?')[:max(0, easy_count)])
+            pool_med = list(qs.filter(difficulty='medium').order_by('?')[:max(0, medium_count)])
+            pool_hard = list(qs.filter(difficulty='hard').order_by('?')[:max(0, hard_count)])
+            questions_pool = pool_easy + pool_med + pool_hard
+
+            total_requested = easy_count + medium_count + hard_count
+            if len(questions_pool) < total_requested:
+                chosen_ids = {q.id for q in questions_pool}
+                needed = total_requested - len(questions_pool)
+                extra = list(qs.exclude(id__in=chosen_ids).order_by('?')[:needed])
+                questions_pool += extra
+                chosen_ids.update(q.id for q in extra)
+                if len(questions_pool) < total_requested:
+                    more = list(AIQuestionBank.objects.exclude(id__in=chosen_ids).order_by('?')[:total_requested - len(questions_pool)])
+                    questions_pool += more
+        else:
+            try:
+                count = max(1, min(200, int(data.get('count', 10))))
+            except ValueError:
+                count = 10
+            difficulty = (data.get('difficulty') or 'all').strip().lower()
+
+            if difficulty and difficulty != 'all':
+                if difficulty == 'adaptive':
+                    easy_needed = max(1, int(count * 0.3))
+                    hard_needed = max(1, int(count * 0.2))
+                    med_needed = max(1, count - (easy_needed + hard_needed))
+                    pool_easy = list(qs.filter(difficulty='easy').order_by('?')[:easy_needed])
+                    pool_med = list(qs.filter(difficulty='medium').order_by('?')[:med_needed])
+                    pool_hard = list(qs.filter(difficulty='hard').order_by('?')[:hard_needed])
+                    questions_pool = pool_easy + pool_med + pool_hard
+                    if len(questions_pool) < count:
+                        ids = {q.id for q in questions_pool}
+                        questions_pool += list(qs.exclude(id__in=ids).order_by('?')[:count - len(questions_pool)])
+                else:
+                    questions_pool = list(qs.filter(difficulty=difficulty).order_by('?')[:count])
+                    if len(questions_pool) < count:
+                        ids = {q.id for q in questions_pool}
+                        questions_pool += list(qs.exclude(id__in=ids).order_by('?')[:count - len(questions_pool)])
+            else:
+                questions_pool = list(qs.order_by('?')[:count])
+
+    if not questions_pool:
+        return JsonResponse({
+            'status': 'error',
+            'message': f'No questions found in AI Bank matching the selected criteria. Please adjust difficulty counts or topics.'
+        }, status=400)
+
+    # Preview mode: return the sampled questions for review and approval
+    if is_preview:
+        questions_data = []
+        for q in questions_pool:
+            opts = q.options
+            if isinstance(opts, str):
+                try:
+                    opts = json.loads(opts)
+                except Exception:
+                    pass
+            questions_data.append({
+                'id': str(q.id),
+                'question_text': q.question_text,
+                'difficulty': (q.difficulty or 'medium').lower(),
+                'type': q.type or 'MCQ',
+                'marks': float(q.marks or 1.0),
+                'negative_mark': float(q.negative_mark or 0.0),
+                'options': opts,
+                'correct_answer': q.correct_answer,
+                'explanation': q.explanation or '',
+                'topic': q.topic or '',
+            })
+        return JsonResponse({
+            'status': 'success',
+            'action': 'preview',
+            'questions': questions_data,
+            'counts': {
+                'easy': sum(1 for q in questions_pool if (q.difficulty or '').lower() == 'easy'),
+                'medium': sum(1 for q in questions_pool if (q.difficulty or '').lower() == 'medium'),
+                'hard': sum(1 for q in questions_pool if (q.difficulty or '').lower() == 'hard'),
+                'total': len(questions_pool),
+            }
+        })
+
+    # Approve & Import mode: commit questions to Exam
+    created_questions = []
+    with transaction.atomic():
+        for q in questions_pool:
+            created_questions.append(ExamQuestion(
+                exam=exam,
+                question_text=q.question_text,
+                type=q.type or 'MCQ',
+                section_tag=q.topic or exam.title,
+                marks=float(q.marks or 1.0),
+                negative_mark=float(q.negative_mark or 0.0),
+                options=q.options,
+                correct_answer=q.correct_answer,
+                input_example=q.input_example,
+                expected_output=q.expected_output,
+                test_cases=q.test_cases,
+            ))
+        ExamQuestion.objects.bulk_create(created_questions)
+
+    new_total = ExamQuestion.objects.filter(exam=exam).count()
+    return JsonResponse({
+        'status': 'success',
+        'message': f'Successfully approved and added {len(created_questions)} questions to "{exam.title}"! (Exam now has {new_total} total questions).',
+        'added_count': len(created_questions),
+        'total_count': new_total,
+    })
+
+
+@login_required
+@user_passes_test(is_admin)
+@require_GET
+def admin_ai_bank_summary_api(request):
+    """Return available topics and breakdown of questions by difficulty from AI Question Bank."""
+    from django.db.models import Count
+    topics_raw = list(AIQuestionBank.objects.values('topic').annotate(cnt=Count('id')).order_by('-cnt'))
+    total_q = AIQuestionBank.objects.count()
+
+    global_diff = {
+        'easy': AIQuestionBank.objects.filter(difficulty='easy').count(),
+        'medium': AIQuestionBank.objects.filter(difficulty='medium').count(),
+        'hard': AIQuestionBank.objects.filter(difficulty='hard').count(),
+    }
+
+    topic_breakdown = {}
+    for item in AIQuestionBank.objects.values('topic', 'difficulty').annotate(cnt=Count('id')):
+        top = item['topic']
+        diff = (item['difficulty'] or 'medium').lower()
+        if top not in topic_breakdown:
+            topic_breakdown[top] = {'easy': 0, 'medium': 0, 'hard': 0, 'total': 0}
+        topic_breakdown[top][diff] = item['cnt']
+        topic_breakdown[top]['total'] += item['cnt']
+
+    return JsonResponse({
+        'status': 'success',
+        'total_questions': total_q,
+        'topics': topics_raw,
+        'global_difficulty': global_diff,
+        'topic_breakdown': topic_breakdown,
+    })
+
+
+
 ############# END OF ADMIN SECTION FOR CURD OF EXAM ########
 
 
@@ -1642,6 +2005,69 @@ def is_student(user):
 
 LIVE_MONITOR_STATUSES = {"not_started", "active", "in_progress", "suspicious"}
 FINAL_SUBMISSION_STATUSES = {"submitted", "accidental_submit", "retaken", "time_expired"}
+
+
+def _completed_exam_interview(student, scheduled_exam, question):
+    if not student or not scheduled_exam:
+        return None
+    from assessments.models import InterviewSession
+
+    return (
+        InterviewSession.objects.filter(
+            user=student.user,
+            scheduled_exam=scheduled_exam,
+            exam_question=question,
+            completed_at__isnull=False,
+        )
+        .order_by("-completed_at")
+        .first()
+    )
+
+
+def _exam_interview_transcript(interview):
+    if not interview:
+        return ""
+    return "\n\n".join(
+        interview.messages.filter(speaker="candidate")
+        .order_by("created_at", "pk")
+        .values_list("content", flat=True)
+    )
+
+
+def _evaluate_exam_voice_response(question, transcript):
+    cleaned_transcript = str(transcript or "").strip()
+    if not (question.voice_response_rubric or "").strip():
+        return {
+            "score": 0,
+            "human_answer_rating": None,
+            "stt_accuracy_score": None,
+            "stt_accuracy_status": "unavailable_audio_not_saved",
+            "combined_decision": "skipped_stt_unavailable",
+            "feedback": "Instructor grading criteria are missing; this response needs manual review.",
+            "rationale": "No rubric was configured, so the response was not AI-evaluated.",
+            "stt_accuracy_rationale": (
+                "STT accuracy cannot be measured because the LMS receives only the "
+                "transcript, not the original audio or a verified reference transcript."
+            ),
+            "combined_decision_rationale": (
+                "Combined pass/fail routing was skipped because STT accuracy cannot be measured."
+            ),
+            "criteria": [],
+            "matched_points": [],
+            "missing_points": [],
+            "status": "needs_rubric",
+        }
+
+    from assessments.services import evaluate_voice_response
+
+    evaluation = evaluate_voice_response(
+        question.question_text,
+        question.voice_response_rubric,
+        cleaned_transcript,
+        question.voice_response_language,
+    )
+    evaluation["status"] = "evaluated"
+    return evaluation
 
 
 def evaluate_and_finalize_scheduled_exam_result(result, answers_override=None, submission_mode_val=None):
@@ -1691,6 +2117,35 @@ def evaluate_and_finalize_scheduled_exam_result(result, answers_override=None, s
 
     for q in exam_questions:
         q_id_str = str(q.id)
+        if q.type == "AI_INTERVIEW":
+            interview = _completed_exam_interview(
+                result.student,
+                result.scheduled_exam,
+                q,
+            )
+            total += q.marks
+            marks_awarded = 0
+            student_answer = None
+            if interview:
+                score = max(0, min(interview.evaluation_score or 0, 100))
+                marks_awarded = round(float(q.marks) * score / 100, 2)
+                student_answer = _exam_interview_transcript(interview) or (
+                    f"Completed (AI score: {score}/100)"
+                )
+                attempted += 1
+                obtained += marks_awarded
+            breakdown.append({
+                "question_id": q_id_str,
+                "type": q.type,
+                "student_answer": student_answer,
+                "correct_answer": None,
+                "correct": False,
+                "marks_awarded": marks_awarded,
+                "interview_score": interview.evaluation_score if interview else None,
+                "interview_evaluation": interview.evaluation if interview else None,
+                "interview_feedback": interview.feedback if interview else "",
+            })
+            continue
         if q_id_str not in answers_map or answers_map[q_id_str] is None or str(answers_map[q_id_str]).strip() == "":
             total += q.marks
             breakdown.append({
@@ -1826,6 +2281,48 @@ def evaluate_and_finalize_scheduled_exam_result(result, answers_override=None, s
                 "correct_answer": None,
                 "correct": False,
                 "marks_awarded": marks_awarded
+            })
+        elif q.type == "VOICE":
+            voice_evaluation = _evaluate_exam_voice_response(q, student_ans)
+            marks_awarded = round(float(q.marks) * voice_evaluation["score"] / 100, 2)
+            breakdown.append({
+                "question_id": q_id_str,
+                "type": q.type,
+                "student_answer": student_ans,
+                "correct_answer": None,
+                "correct": False,
+                "marks_awarded": marks_awarded,
+                "voice_response_score": voice_evaluation["score"],
+                "voice_response_human_rating": voice_evaluation.get(
+                    "human_answer_rating"
+                ),
+                "voice_response_stt_accuracy_score": voice_evaluation.get(
+                    "stt_accuracy_score"
+                ),
+                "voice_response_stt_accuracy_status": voice_evaluation.get(
+                    "stt_accuracy_status"
+                ),
+                "voice_response_stt_accuracy_rationale": voice_evaluation.get(
+                    "stt_accuracy_rationale"
+                ),
+                "voice_response_combined_decision": voice_evaluation.get(
+                    "combined_decision"
+                ),
+                "voice_response_combined_decision_rationale": voice_evaluation.get(
+                    "combined_decision_rationale"
+                ),
+                "voice_response_feedback": voice_evaluation["feedback"],
+                "voice_response_rationale": voice_evaluation["rationale"],
+                "voice_response_criteria": voice_evaluation["criteria"],
+                "voice_response_competency_profile": voice_evaluation.get(
+                    "competency_profile", []
+                ),
+                "voice_response_competency_profile_note": voice_evaluation.get(
+                    "competency_profile_note", ""
+                ),
+                "voice_response_matched_points": voice_evaluation["matched_points"],
+                "voice_response_missing_points": voice_evaluation["missing_points"],
+                "voice_response_evaluation_status": voice_evaluation["status"],
             })
 
         obtained += marks_awarded
@@ -1964,17 +2461,13 @@ def student_get_exam(request):
     logger.info(f"Matching exams for student {student.usn}: {len(exams)}")
 
     exam_data = []
-    seen_exam_ids = set()
     for e in exams:
-        if e.exam.id in seen_exam_ids:
-            continue
-
         start_local = timezone.localtime(e.start_datetime) if e.start_datetime else None
         end_local = timezone.localtime(e.end_datetime) if e.end_datetime else None
-        # Check latest submission status for this exam.
+        # Attempts belong to a schedule, not to the exam template.
         latest_submission = (
             ExamResult.objects
-            .filter(student=student, exam=e.exam)
+            .filter(student=student, scheduled_exam=e)
             .order_by("-submitted_at")
             .first()
         )
@@ -1984,8 +2477,6 @@ def student_get_exam(request):
         )
         if already_attempted:
             continue
-
-        seen_exam_ids.add(e.exam.id)
 
         pool_count = ExamQuestion.objects.filter(exam=e.exam).count()
         target_count = getattr(e, "random_question_count", None) or getattr(e.exam, "questions_to_display", 0)
@@ -2030,10 +2521,10 @@ def student_get_exam_questions(request, scheduled_exam_id):
         end_str = end_local.strftime("%d-%m-%Y %I:%M %p") if end_local else ""
         return JsonResponse({"error": f"Exam time is over. The scheduled window closed on {end_str}."}, status=403)
 
-    # Check if there is already a completed latest submission for this exam (any schedule)
+    # A previous schedule for the same exam must not block this scheduled attempt.
     latest_exam_sub = (
         ExamResult.objects
-        .filter(student=student, exam=exam)
+        .filter(student=student, scheduled_exam=scheduled_exam)
         .order_by("-submitted_at")
         .first()
     )
@@ -2144,8 +2635,19 @@ def student_get_exam_questions(request, scheduled_exam_id):
             item["options"] = q.options or {}
         if q.type == "Code":
             item["input_example"] = q.input_example
-        if q.type == "DESC":
+        if q.type in {"DESC", "VOICE"}:
             item["min_characters"] = q.min_characters
+        if q.type == "VOICE":
+            item["voice_response_language"] = q.voice_response_language
+        if q.type == "AI_INTERVIEW":
+            item["ai_interview_role"] = q.ai_interview_role
+            item["ai_interview_job_description"] = q.ai_interview_job_description
+            item["ai_interview_question_limit"] = q.ai_interview_question_limit
+            interview = _completed_exam_interview(student, scheduled_exam, q)
+            item["ai_interview_completed"] = interview is not None
+            item["ai_interview_score"] = (
+                interview.evaluation_score if interview else None
+            )
 
         question_data.append(item)
 
@@ -2174,10 +2676,10 @@ def submit_exam(request, scheduled_exam_id):
         start_str = start_local.strftime("%d-%m-%Y %I:%M %p") if start_local else ""
         return JsonResponse({"error": f"Exam has not started yet. It will automatically activate on {start_str}."}, status=403)
 
-    # Check if there is already a completed latest submission for this exam (excluding the current attempt)
+    # Only a final submission for this schedule blocks another submission here.
     latest_exam_sub = (
         ExamResult.objects
-        .filter(student=student, exam=exam)
+        .filter(student=student, scheduled_exam=scheduled_exam)
         .order_by("-submitted_at")
         .first()
     )
@@ -2251,6 +2753,31 @@ def submit_exam(request, scheduled_exam_id):
 
     for q in exam_questions:
         q_id_str = str(q.id)
+        if q.type == "AI_INTERVIEW":
+            interview = _completed_exam_interview(student, scheduled_exam, q)
+            total += q.marks
+            marks_awarded = 0
+            student_answer = None
+            if interview:
+                score = max(0, min(interview.evaluation_score or 0, 100))
+                marks_awarded = round(float(q.marks) * score / 100, 2)
+                student_answer = _exam_interview_transcript(interview) or (
+                    f"Completed (AI score: {score}/100)"
+                )
+                attempted += 1
+                obtained += marks_awarded
+            breakdown.append({
+                "question_id": q_id_str,
+                "type": q.type,
+                "student_answer": student_answer,
+                "correct_answer": None,
+                "correct": False,
+                "marks_awarded": marks_awarded,
+                "interview_score": interview.evaluation_score if interview else None,
+                "interview_evaluation": interview.evaluation if interview else None,
+                "interview_feedback": interview.feedback if interview else "",
+            })
+            continue
         if q_id_str not in answers_map:
             total += q.marks
             breakdown.append({
@@ -2266,6 +2793,7 @@ def submit_exam(request, scheduled_exam_id):
         student_ans = answers_map[q_id_str]
         marks_awarded = 0
         is_correct = False
+        voice_evaluation = None
 
         if q.type in ["MCQ", "TF"]:
             if student_ans == q.correct_answer:
@@ -2369,24 +2897,81 @@ def submit_exam(request, scheduled_exam_id):
                     marks_awarded = 0
                     wrong += 1
         elif q.type == "DESC":
-            if q.min_characters and len(student_ans.strip()) >= q.min_characters:
-                marks_awarded = q.marks  # Manual review assumed
+            answer_length = len(str(student_ans or "").strip())
+            if q.min_characters and answer_length >= q.min_characters:
+                marks_awarded = q.marks
             else:
                 marks_awarded = 0
             # no correct/wrong increment
+        elif q.type == "VOICE":
+            from assessments.services import AIServiceError
+
+            try:
+                voice_evaluation = _evaluate_exam_voice_response(q, student_ans)
+            except AIServiceError as exc:
+                logger.warning(
+                    "Voice response evaluation failed for question %s: %s",
+                    q.pk,
+                    exc,
+                )
+                return JsonResponse(
+                    {
+                        "error": (
+                            f"Voice response evaluation failed: {exc} "
+                            "Your answers were not submitted."
+                        )
+                    },
+                    status=503,
+                )
+            marks_awarded = round(float(q.marks) * voice_evaluation["score"] / 100, 2)
 
         obtained += marks_awarded
         total += q.marks
         attempted += 1
 
-        breakdown.append({
+        breakdown_item = {
             "question_id": str(q.id),
             "type": q.type,
             "student_answer": student_ans,
             "correct_answer": q.correct_answer if q.type in ["MCQ", "TF"] else None,
             "correct": is_correct,
             "marks_awarded": marks_awarded
-        })
+        }
+        if voice_evaluation:
+            breakdown_item.update({
+                "voice_response_score": voice_evaluation["score"],
+                "voice_response_human_rating": voice_evaluation.get(
+                    "human_answer_rating"
+                ),
+                "voice_response_stt_accuracy_score": voice_evaluation.get(
+                    "stt_accuracy_score"
+                ),
+                "voice_response_stt_accuracy_status": voice_evaluation.get(
+                    "stt_accuracy_status"
+                ),
+                "voice_response_stt_accuracy_rationale": voice_evaluation.get(
+                    "stt_accuracy_rationale"
+                ),
+                "voice_response_combined_decision": voice_evaluation.get(
+                    "combined_decision"
+                ),
+                "voice_response_combined_decision_rationale": voice_evaluation.get(
+                    "combined_decision_rationale"
+                ),
+                "voice_response_feedback": voice_evaluation["feedback"],
+                "voice_response_rationale": voice_evaluation["rationale"],
+                "voice_response_criteria": voice_evaluation["criteria"],
+                "voice_response_competency_profile": voice_evaluation.get(
+                    "competency_profile", []
+                ),
+                "voice_response_competency_profile_note": voice_evaluation.get(
+                    "competency_profile_note", ""
+                ),
+                "voice_response_matched_points": voice_evaluation["matched_points"],
+                "voice_response_missing_points": voice_evaluation["missing_points"],
+                "voice_response_evaluation_status": voice_evaluation["status"],
+            })
+        breakdown.append(breakdown_item)
 
     total_seconds = 0
     post_qmap = data.get("question_time_map") or data.get("time_spent") or {}
@@ -3188,8 +3773,46 @@ def evaluate_code_with_test_cases(code, language, test_cases, max_score=None):
 @csrf_exempt
 @require_http_methods(["POST"])
 def compile_code_exam(request):
+    from django.http import JsonResponse as DjangoJsonResponse
     if not request.user.is_authenticated and not request.session.get('pre_assessment_candidate'):
         return HttpResponse("Unauthorized", status=401)
+
+    # Feature gating: ensure Online Code Compiler is enabled for the student's / candidate's college
+    if request.user.is_authenticated:
+        if request.user.role != 'admin':
+            from college.permissions import get_user_college
+            from college.models import CollegeFeatureAccess
+            college = get_user_college(request.user)
+            if college:
+                features = CollegeFeatureAccess.get_for_college(college)
+                if not features.is_subscription_valid():
+                    return DjangoJsonResponse({
+                        'success': False,
+                        'error': 'Your institution subscription is currently paused or expired. Code compilation is unavailable.'
+                    }, status=403)
+                if not getattr(features, 'enable_compiler', True):
+                    return DjangoJsonResponse({
+                        'success': False,
+                        'error': 'The Online Code Compiler module has been disabled for your institution by administrator.'
+                    }, status=403)
+    elif request.session.get('pre_assessment_candidate'):
+        candidate = request.session.get('pre_assessment_candidate')
+        col_name = candidate.get('college')
+        if col_name:
+            from college.models import College, CollegeFeatureAccess
+            college = College.objects.filter(name__iexact=col_name).first()
+            if college:
+                features = CollegeFeatureAccess.get_for_college(college)
+                if not features.is_subscription_valid():
+                    return DjangoJsonResponse({
+                        'success': False,
+                        'error': 'Your institution subscription is currently paused or expired.'
+                    }, status=403)
+                if not getattr(features, 'enable_compiler', True):
+                    return DjangoJsonResponse({
+                        'success': False,
+                        'error': 'The Online Code Compiler module is disabled for your institution.'
+                    }, status=403)
     """
     Advanced Code Compiler for Exam Coding Questions
     Supports: Python, Java, C, C++, C#, JavaScript, PHP
@@ -3744,6 +4367,18 @@ def compiler_job_status(request, job_id):
     """
     if not request.user.is_authenticated and not request.session.get('pre_assessment_candidate'):
         return HttpResponse("Unauthorized", status=401)
+
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        from college.models import CollegeFeatureAccess
+        college = get_user_college(request.user)
+        if college:
+            features = CollegeFeatureAccess.get_for_college(college)
+            if not features.is_subscription_valid() or not getattr(features, 'enable_compiler', True):
+                return JsonResponse({
+                    'success': False,
+                    'error': 'The Online Code Compiler module is disabled for your institution.'
+                }, status=403)
 
     try:
         from celery.result import AsyncResult

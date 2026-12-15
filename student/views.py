@@ -1,4 +1,5 @@
 # student/views.py
+from college.permissions import feature_required
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.shortcuts import render, redirect
 from django.http import JsonResponse
@@ -66,16 +67,53 @@ def student_home_page(request):
 
 @login_required
 @user_passes_test(is_student)
+@feature_required('enable_materials', 'Course Materials & Modules')
 def materials_page(request):
     return render(request, 'materials.html')
 
 @login_required
 @user_passes_test(is_student)
+@feature_required('enable_exams', 'Online Exams & Assessments')
 def exam_page(request):
-    return render(request, 'exam.html')
+    return render(request, "exam.html")
+
 
 @login_required
 @user_passes_test(is_student)
+def student_interviews_page(request):
+    from assessments.models import InterviewAssignment
+
+    profile = StudentProfile.objects.filter(
+        user=request.user,
+        is_current=True,
+    ).select_related("college").first()
+    assigned_interviews = []
+    if profile:
+        for assignment in (
+            InterviewAssignment.objects.filter(
+                students=request.user,
+                college=profile.college,
+            )
+            .select_related("college")
+            .prefetch_related("sessions")
+            .order_by("-created_at")
+        ):
+            session = assignment.sessions.filter(user=request.user).first()
+            assigned_interviews.append({
+                "assignment": assignment,
+                "session": session,
+            })
+    return render(
+        request,
+        "student_interviews.html",
+        {
+            "assigned_interviews": assigned_interviews,
+        },
+    )
+
+@login_required
+@user_passes_test(is_student)
+@feature_required('enable_practice_tests', 'Practice Tests')
 def practice_test_page(request):
     return render(request, 'practice_test.html')
 
@@ -86,12 +124,13 @@ def performance_page(request):
 
 @login_required
 @user_passes_test(is_student)
+@feature_required('enable_resumes', 'Resume Builder & Analyzer')
 def resume_page(request):
     return render(request, 'resume.html')
 
 @login_required
 @user_passes_test(is_student)
-
+@feature_required('enable_trainer_sessions', 'Trainer Scheduling & Reports')
 def feedback_page(request):
     return redirect('give_student_feedback')
 
@@ -408,6 +447,7 @@ def student_dashboard_data(request):
 #--resume---#
 @login_required
 @user_passes_test(is_student)
+@feature_required('enable_resumes', 'Resume Builder & Analyzer')
 def get_uploaded_resumes(request):
     student = StudentProfile.objects.get(user=request.user, is_current=True)
     return JsonResponse({
@@ -440,6 +480,7 @@ def get_materials(request):
 @login_required
 @require_POST
 @user_passes_test(is_student)
+@feature_required('enable_resumes', 'Resume Builder & Analyzer')
 def upload_resume(request):
     resume_file = request.FILES.get('resume')
     if not resume_file:

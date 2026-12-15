@@ -60,9 +60,11 @@ urlpatterns = [
     path('performance/', views.performance_page, name='student_performance'),
     path('api/performance/', views.api_student_performance, name='api_student_performance'),
 
-    # Bulk Upload
+    # Bulk Upload & AI Question Import
     path("admin/exams/download/<uuid:pk>/", views.admin_download_exam_paper, name="admin_download_exam_paper"),
     path("admin/exams/bulk-upload/<uuid:exam_id>/", views.admin_bulk_upload_questions, name="admin_bulk_upload_questions"),
+    path("admin/exams/import-ai-questions/<uuid:exam_id>/", views.admin_import_ai_questions_to_exam, name="admin_import_ai_questions_to_exam"),
+    path("admin/ai-bank-summary/", views.admin_ai_bank_summary_api, name="admin_ai_bank_summary_api"),
 
     # Code Compiler for Exams
      path(
