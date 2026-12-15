@@ -1,0 +1,584 @@
+{% extends 'student_base.html' %}
+{% load static %}
+
+{% block title %}Live AI Assessment • {{ session.topic }}{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<style>
+  body {
+    background-color: #f8fafc;
+  }
+  .ai-test-header {
+    background: white;
+    border-bottom: 1px solid #e2e8f0;
+    padding: 16px 28px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.03);
+  }
+  .ai-live-badge {
+    background: linear-gradient(135deg, #7928ca 0%, #ff0080 100%);
+    color: white;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    letter-spacing: 0.5px;
+  }
+  .ai-timer-badge {
+    background: #0f172a;
+    color: #00dfd8;
+    padding: 8px 16px;
+    border-radius: 10px;
+    font-family: monospace;
+    font-size: 18px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+  }
+  .ai-timer-badge.warning {
+    background: #ef4444;
+    color: white;
+    animation: blinkTimer 1s infinite;
+  }
+  @keyframes blinkTimer {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.7; }
+  }
+
+  .test-layout-grid {
+    display: grid;
+    grid-template-columns: 1fr 300px;
+    gap: 24px;
+    padding: 24px;
+    max-width: 1300px;
+    margin: 0 auto;
+  }
+  @media (max-width: 900px) {
+    .test-layout-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  /* Question Panel */
+  .question-main-card {
+    background: white;
+    border-radius: 16px;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.03);
+    padding: 28px 32px;
+  }
+  .q-meta-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid #f1f5f9;
+  }
+  .q-number-pill {
+    font-size: 15px;
+    font-weight: 800;
+    color: #0f172a;
+  }
+  .q-diff-badge {
+    padding: 3px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+  .q-diff-badge.easy { background: #dcfce7; color: #15803d; }
+  .q-diff-badge.medium { background: #fef3c7; color: #b45309; }
+  .q-diff-badge.hard { background: #fee2e2; color: #b91c1c; }
+
+  .q-statement {
+    font-size: 18px;
+    font-weight: 600;
+    color: #1e293b;
+    line-height: 1.6;
+    margin-bottom: 24px;
+  }
+
+  /* Option cards */
+  .options-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 28px;
+  }
+  .option-radio-card {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 18px;
+    border-radius: 12px;
+    border: 1.5px solid #e2e8f0;
+    background: #f8fafc;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+  .option-radio-card:hover {
+    border-color: #7928ca;
+    background: rgba(121, 40, 202, 0.03);
+  }
+  .option-radio-card.selected {
+    border-color: #7928ca;
+    background: #fbf5ff;
+    box-shadow: 0 4px 12px rgba(121, 40, 202, 0.12);
+  }
+  .option-circle {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid #cbd5e1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+    flex-shrink: 0;
+  }
+  .option-radio-card.selected .option-circle {
+    border-color: #7928ca;
+    background: #7928ca;
+  }
+  .option-circle::after {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: white;
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .option-radio-card.selected .option-circle::after {
+    opacity: 1;
+  }
+  .option-text-val {
+    font-size: 15px;
+    font-weight: 500;
+    color: #1e293b;
+  }
+
+  /* AI Hint Card */
+  .ai-hint-box {
+    background: linear-gradient(135deg, rgba(121, 40, 202, 0.06) 0%, rgba(255, 0, 128, 0.06) 100%);
+    border: 1px dashed rgba(121, 40, 202, 0.4);
+    border-radius: 12px;
+    padding: 14px 18px;
+    margin-bottom: 24px;
+    display: none;
+    font-size: 14px;
+    color: #475569;
+    line-height: 1.5;
+  }
+
+  /* Bottom Controls */
+  .q-controls-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-top: 18px;
+    border-top: 1px solid #f1f5f9;
+  }
+  .btn-test-nav {
+    padding: 10px 20px;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    border: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: all 0.2s;
+  }
+  .btn-test-secondary {
+    background: #f1f5f9;
+    color: #475569;
+  }
+  .btn-test-secondary:hover {
+    background: #e2e8f0;
+  }
+  .btn-test-primary {
+    background: #0f172a;
+    color: white;
+  }
+  .btn-test-primary:hover {
+    background: #1e293b;
+  }
+  .btn-ai-hint {
+    background: white;
+    color: #7928ca;
+    border: 1px solid rgba(121, 40, 202, 0.3);
+  }
+  .btn-ai-hint:hover {
+    background: rgba(121, 40, 202, 0.05);
+  }
+
+  /* Palette Sidebar */
+  .palette-card {
+    background: white;
+    border-radius: 16px;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.03);
+    padding: 24px;
+    height: fit-content;
+    position: sticky;
+    top: 90px;
+  }
+  .palette-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: #475569;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 16px;
+  }
+  .palette-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 8px;
+    margin-bottom: 24px;
+  }
+  .palette-btn {
+    aspect-ratio: 1;
+    border-radius: 8px;
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
+    color: #334155;
+    font-weight: 700;
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .palette-btn.active {
+    border-color: #7928ca;
+    background: #7928ca;
+    color: white;
+    box-shadow: 0 4px 10px rgba(121, 40, 202, 0.3);
+  }
+  .palette-btn.answered {
+    background: #dcfce7;
+    color: #15803d;
+    border-color: #86efac;
+  }
+  .palette-btn.answered.active {
+    background: #166534;
+    color: white;
+  }
+
+  .btn-submit-test {
+    width: 100%;
+    background: linear-gradient(135deg, #008037 0%, #00a847 100%);
+    color: white;
+    border: none;
+    border-radius: 10px;
+    padding: 13px 18px;
+    font-weight: 700;
+    font-size: 15px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    box-shadow: 0 4px 15px rgba(0, 128, 55, 0.25);
+    transition: all 0.2s;
+  }
+  .btn-submit-test:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(0, 128, 55, 0.35);
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<!-- HEADER BAR -->
+<div class="ai-test-header">
+  <div style="display: flex; align-items: center; gap: 14px;">
+    <span class="ai-live-badge"><i class="fas fa-brain"></i> AtomAI Synthesis</span>
+    <h2 style="margin: 0; font-size: 18px; font-weight: 800; color: #0f172a;">{{ session.topic }} Assessment</h2>
+  </div>
+  <div style="display: flex; align-items: center; gap: 16px;">
+    <div class="ai-timer-badge" id="timerBadge">
+      <i class="far fa-clock"></i> <span id="timerDisplay">15:00</span>
+    </div>
+    <button type="button" id="headerSubmitBtn" class="btn-test-nav btn-test-primary" style="background: #008037;">
+      Submit Assessment
+    </button>
+  </div>
+</div>
+
+<!-- TEST WORKSPACE -->
+<div class="test-layout-grid">
+  <!-- QUESTION MAIN PANEL -->
+  <div class="question-main-card">
+    <div class="q-meta-row">
+      <div class="q-number-pill" id="questionNumLabel">Question 1 of 10</div>
+      <span class="q-diff-badge medium" id="questionDiffBadge">MEDIUM</span>
+    </div>
+
+    <div class="q-statement" id="questionStatement">Loading question statement...</div>
+
+    <!-- AI Hint Box -->
+    <div class="ai-hint-box" id="aiHintBox">
+      <i class="fas fa-sparkles" style="color: #7928ca; margin-right: 6px;"></i>
+      <span id="aiHintText"></span>
+    </div>
+
+    <!-- Options Stack -->
+    <div class="options-stack" id="optionsContainer">
+      <!-- Injected via JS -->
+    </div>
+
+    <!-- Question Controls -->
+    <div class="q-controls-bar">
+      <div style="display: flex; gap: 8px;">
+        <button type="button" id="aiHintBtn" class="btn-test-nav btn-ai-hint">
+          <i class="fas fa-wand-magic-sparkles"></i> ✨ AI Hint
+        </button>
+        <button type="button" id="clearChoiceBtn" class="btn-test-nav btn-test-secondary" style="font-size: 13px;">
+          Clear Selection
+        </button>
+      </div>
+
+      <div style="display: flex; gap: 10px;">
+        <button type="button" id="prevBtn" class="btn-test-nav btn-test-secondary">
+          <i class="fas fa-chevron-left"></i> Previous
+        </button>
+        <button type="button" id="nextBtn" class="btn-test-nav btn-test-primary">
+          Next <i class="fas fa-chevron-right"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PALETTE SIDEBAR -->
+  <div class="palette-card">
+    <div class="palette-title">Question Navigator</div>
+    <div class="palette-grid" id="paletteGrid">
+      <!-- Buttons 1..N injected via JS -->
+    </div>
+
+    <div style="margin-bottom: 20px; font-size: 12px; color: #64748b; line-height: 1.8;">
+      <div><span style="display: inline-block; width: 10px; height: 10px; background: #dcfce7; border: 1px solid #86efac; border-radius: 2px; margin-right: 6px;"></span> Answered</div>
+      <div><span style="display: inline-block; width: 10px; height: 10px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 2px; margin-right: 6px;"></span> Unanswered</div>
+    </div>
+
+    <button type="button" id="paletteSubmitBtn" class="btn-submit-test">
+      <i class="fas fa-check-circle"></i> Submit Test
+    </button>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_script %}
+<script>
+document.addEventListener("DOMContentLoaded", function() {
+  const questions = {{ questions_json|safe }};
+  const totalQuestions = questions.length;
+  let currentIndex = 0;
+  let userAnswers = {};  // { q_id: selected_option_text }
+  let remainingSeconds = {{ duration_seconds }};
+  const sessionId = "{{ session.id }}";
+
+  const questionNumLabel = document.getElementById("questionNumLabel");
+  const questionDiffBadge = document.getElementById("questionDiffBadge");
+  const questionStatement = document.getElementById("questionStatement");
+  const optionsContainer = document.getElementById("optionsContainer");
+  const aiHintBox = document.getElementById("aiHintBox");
+  const aiHintText = document.getElementById("aiHintText");
+  const aiHintBtn = document.getElementById("aiHintBtn");
+  const clearChoiceBtn = document.getElementById("clearChoiceBtn");
+  const prevBtn = document.getElementById("prevBtn");
+  const nextBtn = document.getElementById("nextBtn");
+  const paletteGrid = document.getElementById("paletteGrid");
+  const timerDisplay = document.getElementById("timerDisplay");
+  const timerBadge = document.getElementById("timerBadge");
+
+  // Build Palette
+  function buildPalette() {
+    paletteGrid.innerHTML = "";
+    questions.forEach((q, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "palette-btn";
+      btn.textContent = idx + 1;
+      btn.id = `palette-btn-${idx}`;
+      btn.addEventListener("click", () => renderQuestion(idx));
+      paletteGrid.appendChild(btn);
+    });
+  }
+
+  function updatePalette() {
+    questions.forEach((q, idx) => {
+      const btn = document.getElementById(`palette-btn-${idx}`);
+      if (!btn) return;
+      btn.classList.toggle("active", idx === currentIndex);
+      btn.classList.toggle("answered", Boolean(userAnswers[q.id]));
+    });
+  }
+
+  function renderQuestion(idx) {
+    currentIndex = idx;
+    const q = questions[idx];
+
+    questionNumLabel.textContent = `Question ${idx + 1} of ${totalQuestions}`;
+    questionDiffBadge.textContent = (q.difficulty || "medium").toUpperCase();
+    questionDiffBadge.className = `q-diff-badge ${q.difficulty || 'medium'}`;
+
+    questionStatement.textContent = q.question_text;
+    aiHintBox.style.display = "none";
+
+    // Options
+    optionsContainer.innerHTML = "";
+    const currentSelected = userAnswers[q.id];
+
+    (q.options || []).forEach(opt => {
+      const card = document.createElement("div");
+      card.className = "option-radio-card" + (currentSelected === opt ? " selected" : "");
+      card.innerHTML = `
+        <div class="option-circle"></div>
+        <div class="option-text-val">${opt}</div>
+      `;
+      card.addEventListener("click", () => {
+        userAnswers[q.id] = opt;
+        optionsContainer.querySelectorAll(".option-radio-card").forEach(c => c.classList.remove("selected"));
+        card.classList.add("selected");
+        updatePalette();
+      });
+      optionsContainer.appendChild(card);
+    });
+
+    prevBtn.disabled = (idx === 0);
+    nextBtn.textContent = (idx === totalQuestions - 1) ? "Review" : "Next →";
+
+    updatePalette();
+  }
+
+  // Clear choice
+  clearChoiceBtn.addEventListener("click", () => {
+    const q = questions[currentIndex];
+    delete userAnswers[q.id];
+    optionsContainer.querySelectorAll(".option-radio-card").forEach(c => c.classList.remove("selected"));
+    updatePalette();
+  });
+
+  // Navigation
+  prevBtn.addEventListener("click", () => {
+    if (currentIndex > 0) renderQuestion(currentIndex - 1);
+  });
+  nextBtn.addEventListener("click", () => {
+    if (currentIndex < totalQuestions - 1) {
+      renderQuestion(currentIndex + 1);
+    } else {
+      alert("You have reached the end of the test. You can review your answers or click Submit.");
+    }
+  });
+
+  // AI Hint
+  aiHintBtn.addEventListener("click", () => {
+    const q = questions[currentIndex];
+    aiHintBtn.disabled = true;
+    aiHintBtn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Consulting AI...`;
+
+    fetch(`/student/api/ai-assessment/hint/${sessionId}/${q.id}/`)
+      .then(res => res.json())
+      .then(data => {
+        aiHintBtn.disabled = false;
+        aiHintBtn.innerHTML = `<i class="fas fa-wand-magic-sparkles"></i> ✨ AI Hint`;
+        if (data.status === "success") {
+          aiHintText.textContent = data.hint;
+          aiHintBox.style.display = "block";
+        }
+      })
+      .catch(() => {
+        aiHintBtn.disabled = false;
+        aiHintBtn.innerHTML = `<i class="fas fa-wand-magic-sparkles"></i> ✨ AI Hint`;
+      });
+  });
+
+  // Countdown timer
+  const timerInterval = setInterval(() => {
+    remainingSeconds--;
+    if (remainingSeconds <= 0) {
+      clearInterval(timerInterval);
+      alert("Time expired! Submitting your assessment...");
+      submitTest();
+      return;
+    }
+    const mins = Math.floor(remainingSeconds / 60);
+    const secs = remainingSeconds % 60;
+    timerDisplay.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+    if (remainingSeconds < 120) {
+      timerBadge.classList.add("warning");
+    }
+  }, 1000);
+
+  // Submit test
+  function submitTest() {
+    const answeredCount = Object.keys(userAnswers).length;
+    const confirmMsg = `Are you sure you want to submit your assessment?\n\nAnswered: ${answeredCount} of ${totalQuestions} questions`;
+    if (!confirm(confirmMsg)) return;
+
+    clearInterval(timerInterval);
+    const initialDuration = {{ duration_seconds }};
+    const timeTaken = Math.max(0, initialDuration - remainingSeconds);
+
+    fetch(`/student/api/ai-assessment/submit/${sessionId}/`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": getCsrfToken()
+      },
+      body: JSON.stringify({
+        answers: userAnswers,
+        time_taken_seconds: timeTaken
+      })
+    })
+      .then(res => res.json())
+      .then(data => {
+        if (data.status === "success") {
+          window.location.href = data.redirect_url;
+        } else {
+          alert("Submission error: " + data.message);
+        }
+      })
+      .catch(err => {
+        alert("Server error submitting test: " + err);
+      });
+  }
+
+  document.getElementById("headerSubmitBtn").addEventListener("click", submitTest);
+  document.getElementById("paletteSubmitBtn").addEventListener("click", submitTest);
+
+  function getCsrfToken() {
+    const cookies = document.cookie.split(";");
+    for (let c of cookies) {
+      c = c.trim();
+      if (c.startsWith("csrftoken=")) return c.substring("csrftoken=".length);
+    }
+    return "";
+  }
+
+  // Initial init
+  buildPalette();
+  renderQuestion(0);
+});
+</script>
+{% endblock %}
+

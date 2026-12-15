@@ -13,6 +13,7 @@ class PreAssessmentExam(models.Model):
     start_datetime = models.DateTimeField(null=True, blank=True, help_text="Assessment start date and time")
     end_datetime = models.DateTimeField(null=True, blank=True, help_text="Assessment end date and time")
     allowed_tab_switches = models.PositiveIntegerField(default=3, help_text="Maximum allowed tab switches before auto-submit")
+    allow_mobile = models.BooleanField(default=False, help_text="Allow candidates to take this assessment from a mobile phone.")
     registration_fields = models.JSONField(default=dict, blank=True, help_text="Custom candidate registration form fields configuration")
     created_at = models.DateTimeField(auto_now_add=True)
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)

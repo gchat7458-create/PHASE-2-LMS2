@@ -3,7 +3,7 @@
 {% block title %}Resume Builder{% endblock %}
 
 {% block extra_head %}
-<link href="{% static 'css/resume.css' %}?v=6.1" rel="stylesheet" />
+<link href="{% static 'css/resume.css' %}?v=6.3" rel="stylesheet" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
 {% endblock %}
@@ -11,8 +11,48 @@
 {% block content %}
 <div class="builder-container" id="builder-view">
   <div class="builder-header">
-    <h1><i class="fas fa-file-invoice"></i> Professional Resume Builder</h1>
-    <p class="builder-subtitle">Complete each section step-by-step to generate your professional resume.</p>
+    <h1><i class="fas fa-file-invoice"></i> ATS-Friendly Resume Builder</h1>
+    <p class="builder-subtitle">Complete each section step-by-step to generate a clean, single-column, ATS-parseable PDF resume.</p>
+  </div>
+
+  <!-- MY SAVED RESUMES SELECTOR -->
+  <div id="saved-resumes-card" class="saved-resumes-card" style="{% if not saved_resumes %}display: none;{% endif %}">
+    <div class="saved-resumes-header">
+      <div>
+        <div class="saved-resumes-title">
+          <i class="fas fa-folder-open" style="color: #008037;"></i> My Saved Resumes
+        </div>
+        <div class="saved-resumes-subtitle">Select any resume below to load and edit its details, or create a new version.</div>
+      </div>
+      <button type="button" id="new-resume-btn" class="saved-resume-new-btn">
+        <i class="fas fa-plus"></i> Create New Resume
+      </button>
+    </div>
+    <div id="saved-resumes-list" class="saved-resumes-list"></div>
+  </div>
+
+  <div id="existing-resume-banner"
+       style="display: {% if resume_data or existing_resume_url %}flex{% else %}none{% endif %}; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 12px; padding: 12px 16px; margin-bottom: 18px;">
+    <div style="display: flex; align-items: center; gap: 10px; color: #065f46; font-size: 0.9rem;">
+      <i class="fas fa-check-circle" style="color: #008037; font-size: 1.1rem;"></i>
+      <span id="editing-resume-status">
+        <strong>Saved Resume Loaded:</strong> You can update any section below and click
+        <strong>Download ATS PDF</strong> to regenerate and save your changes.
+      </span>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+      <a id="view-existing-pdf-link"
+         href="{{ existing_resume_url|default:'#' }}"
+         target="_blank"
+         rel="noopener"
+         style="display: {% if existing_resume_url %}inline-flex{% else %}none{% endif %}; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; background: #008037; color: #ffffff; text-decoration: none; font-size: 0.85rem; font-weight: 600;">
+        <i class="fas fa-file-pdf"></i> View Current PDF
+      </a>
+      <button type="button" id="reset-resume-form"
+              style="padding: 7px 12px; border-radius: 8px; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; font-size: 0.85rem; font-weight: 600; cursor: pointer;">
+        <i class="fas fa-eraser"></i> Clear Form
+      </button>
+    </div>
   </div>
 
   <!-- STEPPER PROGRESS BAR -->
@@ -38,7 +78,11 @@
     </div>
   </div>
 
-  <form id="resume-form" method="post" autocomplete="off">
+  <form id="resume-form" method="post" autocomplete="off"
+        data-generate-ats-url="{% url 'generate_ats_resume' %}"
+        data-save-draft-url="{% url 'save_resume_draft' %}"
+        data-list-resumes-url="{% url 'list_saved_resumes' %}"
+        data-selected-resume-id="{{ selected_resume_id|default:'' }}">
     {% csrf_token %}
     
     <!-- STEP 1: PERSONAL DETAILS -->
@@ -48,6 +92,10 @@
         <span>Step 1: Personal Details</span>
       </div>
       <div class="form-grid cols-2">
+        <div class="form-field col-span-2">
+          <label for="resume-title">Resume Title / Role Tag</label>
+          <input type="text" id="resume-title" name="resume_title" autocomplete="off" placeholder="e.g. Software Developer Resume (defaults to your name if left blank)">
+        </div>
         <div class="form-field">
           <label class="required-field" for="full-name">Full Name</label>
           <input type="text" id="full-name" name="full_name" required autocomplete="off" placeholder="e.g. John Doe">
@@ -140,18 +188,18 @@
         <span>Step 3: Professional & Technical Details</span>
       </div>
       <div class="form-group">
-        <label for="objective">Career Objective</label>
-        <textarea id="objective" name="objective" rows="3" autocomplete="off" placeholder="Briefly describe your career objective..."></textarea>
+        <label for="objective">Professional Summary / Career Objective</label>
+        <textarea id="objective" name="objective" rows="3" autocomplete="off" placeholder="Summarize your technical strengths, projects, and target role..."></textarea>
       </div>
       <div class="form-group">
-        <label>Technical Skills</label>
+        <label>Technical Skills (ATS Keywords)</label>
         <div id="technical-skills-container"></div>
         <button class="add-btn" type="button" id="add-technical-skill"><i class="fas fa-plus"></i> Add Skill</button>
       </div>
       <div class="form-group">
-        <label>Personal Attributes</label>
+        <label>Core Competencies / Soft Skills</label>
         <div id="personal-skills-container"></div>
-        <button class="add-btn" type="button" id="add-personal-skill"><i class="fas fa-plus"></i> Add Attribute</button>
+        <button class="add-btn" type="button" id="add-personal-skill"><i class="fas fa-plus"></i> Add Competency</button>
       </div>
       <div class="form-group">
         <label>Work Experience</label>
@@ -180,16 +228,29 @@
         <span>Step 4: Self Declaration</span>
       </div>
       <div class="form-group">
-        <label class="required-field" for="declaration">Self Declaration</label>
-        <textarea id="declaration" name="declaration" rows="4" required autocomplete="off" placeholder="I hereby declare that the details provided above are true to the best of my knowledge..."></textarea>
+        <label for="declaration">Self Declaration (Optional)</label>
+        <textarea id="declaration" name="declaration" rows="3" autocomplete="off" placeholder="I hereby declare that the details provided above are true to the best of my knowledge..."></textarea>
+      </div>
+      <div class="form-group" style="display: flex; flex-direction: column; gap: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px;">
+        <div style="font-weight: 700; font-size: 0.9rem; color: #0f172a;">
+          <i class="fas fa-check-circle" style="color: #008037;"></i> ATS Resume Formatting Options
+        </div>
+        <label style="display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: #334155; cursor: pointer; margin: 0;">
+          <input type="checkbox" id="include-personal-details" style="width: auto; accent-color: #008037;">
+          <span>Include DOB, Gender &amp; Father's Name (uncheck for standard ATS compliance)</span>
+        </label>
+        <label style="display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: #334155; cursor: pointer; margin: 0;">
+          <input type="checkbox" id="include-declaration" style="width: auto; accent-color: #008037;">
+          <span>Include Self Declaration &amp; Signature at bottom (uncheck for standard ATS compliance)</span>
+        </label>
       </div>
       <div class="step-nav-bar">
         <button type="button" class="wizard-btn btn-prev" data-prev="3">
           <i class="fas fa-arrow-left"></i> Previous
         </button>
         <div class="final-action-buttons">
-          <button type="button" id="generate-resume" class="action-btn btn-primary"><i class="fas fa-eye"></i> Generate Resume</button>
-          <button type="button" id="download-resume" class="action-btn btn-secondary"><i class="fas fa-file-pdf"></i> Download as PDF</button>
+          <button type="button" id="generate-resume" class="action-btn btn-primary"><i class="fas fa-eye"></i> Preview ATS Resume</button>
+          <button type="button" id="download-resume" class="action-btn btn-secondary"><i class="fas fa-file-pdf"></i> {% if existing_resume_url %}Update &amp; Download ATS PDF{% else %}Download ATS PDF{% endif %}</button>
         </div>
       </div>
     </div>
@@ -203,8 +264,10 @@
 {% endblock %}
 
 {% block extra_script %}
+{{ resume_data|json_script:"saved-resume-data" }}
+{{ saved_resumes|json_script:"saved-resumes-list-data" }}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" integrity="sha384-Yv5O+t3uE3hunW8uyrbpPW3iw6/5/Y7HitWJBLgqfMoA36NogMmy+8wWZMpn3HWc" crossorigin="anonymous"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js" integrity="sha384-vtXRMe3mGCbOeY7l30aIg8H9p3GdeSe4IFlP6G8JMa7o7lXvnz3GFKzPxzJdPfGK" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-<script src="{% static 'js/resume.js' %}?v=2.7"></script>
+<script src="{% static 'js/resume.js' %}?v=3.0"></script>
 {% endblock %}

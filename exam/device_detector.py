@@ -195,3 +195,32 @@ def parse_device_info(request, client_hints=None):
         "user_agent": user_agent,
         "device_info": device_info[:255]
     }
+
+
+def extract_client_hints(request):
+    """Parse optional JSON device hints from query params, POST data, or X-Device-Hints header."""
+    import json
+
+    if not request:
+        return None
+    raw = (
+        request.GET.get("device_hints")
+        or request.POST.get("device_hints")
+        or request.headers.get("X-Device-Hints")
+    )
+    if not raw:
+        return None
+    if isinstance(raw, dict):
+        return raw
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
+        return None
+
+
+def is_mobile_phone_request(request, client_hints=None):
+    """Return True when the request originates from a mobile phone (including Desktop Mode spoofing)."""
+    hints = client_hints if isinstance(client_hints, dict) else extract_client_hints(request)
+    info = parse_device_info(request, client_hints=hints)
+    return info.get("device_type") == "Mobile"

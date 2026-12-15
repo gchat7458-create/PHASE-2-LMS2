@@ -14,7 +14,7 @@ from student.models import Section, Course
 class SessionSchedule(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     date = models.DateField()
-    slot_no = models.IntegerField(choices=[(i, str(i)) for i in range(1, 4)])  # 1, 2, 3
+    slot_no = models.IntegerField(choices=[(i, str(i)) for i in range(1, 11)])  # 1..10
     section=models.ForeignKey(Section,on_delete=models.CASCADE)
     course=models.ForeignKey(Course,on_delete=models.CASCADE)
     semester = models.IntegerField(choices=[(i, str(i)) for i in range(1, 13)],db_index=True)

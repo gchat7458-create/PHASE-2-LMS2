@@ -1,0 +1,242 @@
+{% extends 'college/faculty_base.html' %}
+{% load static %}
+
+{% block title %}Live Monitor — {{ schedule.exam.title }}{% endblock %}
+
+{% block extra_head %}
+<style>
+  :root {
+    --primary: #008037;
+    --primary-dark: #006028;
+    --primary-light: rgba(0, 128, 55, 0.08);
+    --white: #ffffff;
+    --background: #f8faf9;
+    --text-main: #1f2937;
+    --text-muted: #6b7280;
+    --border-light: #e5e7eb;
+    --border-theme: #cce6d7;
+    --font-stack: "Century Gothic", sans-serif;
+  }
+
+  body.dark-mode {
+    --white: #111c15;
+    --background: #080f0b;
+    --text-main: #f3f4f6;
+    --text-muted: #9ca3af;
+    --border-light: #1b2e22;
+    --border-theme: #008037;
+    --primary-light: rgba(0, 128, 55, 0.15);
+  }
+
+  .faculty-container {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 16px;
+    font-family: var(--font-stack);
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--primary);
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 0.85rem;
+  }
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 16px;
+  }
+  .stat-card {
+    background: var(--white);
+    border: 1px solid var(--border-light);
+    border-radius: 16px;
+    padding: 18px 20px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.03);
+  }
+  .stat-label {
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    letter-spacing: 0.05em;
+    margin-bottom: 4px;
+  }
+  .stat-value {
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: var(--text-main);
+  }
+
+  .panel-box {
+    background: var(--white);
+    border: 1px solid var(--border-light);
+    border-radius: 16px;
+    padding: 24px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.03);
+  }
+  .panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .panel-title {
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--text-main);
+    margin: 0;
+  }
+
+  .custom-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+  }
+  .custom-table th {
+    background: var(--primary-light);
+    color: var(--primary-dark);
+    font-weight: 700;
+    text-transform: uppercase;
+    font-size: 0.725rem;
+    letter-spacing: 0.05em;
+    padding: 12px 14px;
+    text-align: left;
+    border-bottom: 2px solid var(--border-theme);
+  }
+  .custom-table td {
+    padding: 14px;
+    border-bottom: 1px solid var(--border-light);
+    color: var(--text-main);
+    vertical-align: middle;
+  }
+  .btn-refresh {
+    background: var(--primary-light);
+    color: var(--primary);
+    border: 1px solid var(--border-theme);
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-family: var(--font-stack);
+    font-weight: 700;
+    font-size: 0.825rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn-refresh:hover {
+    background: var(--primary);
+    color: #ffffff;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="faculty-container">
+
+  <div>
+    <a href="{% url 'faculty_exam_monitor' %}" class="back-link">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <line x1="19" y1="12" x2="5" y2="12"></line>
+        <polyline points="12 19 5 12 12 5"></polyline>
+      </svg>
+      Back to Exam List
+    </a>
+  </div>
+
+  <!-- Meta Summary Cards -->
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-label">Exam Title</div>
+      <div class="stat-value" style="font-size: 1.15rem;">{{ schedule.exam.title }}</div>
+      <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 4px;">{{ schedule.course.name }}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Submissions</div>
+      <div class="stat-value">{{ results.count }}</div>
+      <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 4px;">{{ college.name }} Candidates</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Marks & Pass Criteria</div>
+      <div class="stat-value">{{ schedule.exam.total_marks }} pts</div>
+      <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 4px;">Passing: {{ schedule.exam.passing_marks }} pts</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Exam Duration</div>
+      <div class="stat-value">{{ schedule.exam.duration_minutes }} min</div>
+      <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 4px;">Online Proctoring Active</div>
+    </div>
+  </div>
+
+  <!-- Candidates Table -->
+  <div class="panel-box">
+    <div class="panel-header">
+      <h2 class="panel-title">Candidate Live Progress & Submissions</h2>
+      <button onclick="window.location.reload();" class="btn-refresh">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="23 4 23 10 17 10"></polyline>
+          <polyline points="1 20 1 14 7 14"></polyline>
+          <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+        </svg>
+        Refresh Status
+      </button>
+    </div>
+
+    <div style="overflow-x: auto;">
+      <table class="custom-table">
+        <thead>
+          <tr>
+            <th>USN</th>
+            <th>Candidate Name</th>
+            <th>Section</th>
+            <th>Score</th>
+            <th>Result</th>
+            <th>Start Time</th>
+            <th>End Time</th>
+            <th>Tab Switches</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in results %}
+          <tr>
+            <td style="font-weight: 700; color: var(--primary);">{{ r.student.usn }}</td>
+            <td style="font-weight: 700;">{{ r.student.user.first_name }}</td>
+            <td>Section {{ r.student.section.name }}</td>
+            <td style="font-weight: 700;">{{ r.score }} / {{ schedule.exam.total_marks }}</td>
+            <td>
+              {% if r.passed %}
+                <span style="padding: 4px 10px; border-radius: 9999px; font-size: 0.75rem; font-weight: 700; background: #dcfce7; color: #15803d;">Passed</span>
+              {% else %}
+                <span style="padding: 4px 10px; border-radius: 9999px; font-size: 0.75rem; font-weight: 700; background: #fee2e2; color: #991b1b;">Failed</span>
+              {% endif %}
+            </td>
+            <td>{{ r.start_time|date:"d M, H:i:s"|default:"-" }}</td>
+            <td>{{ r.end_time|date:"d M, H:i:s"|default:"In Progress" }}</td>
+            <td>
+              <span style="font-weight: 700; {% if r.tab_switches > 2 %}color: #dc2626;{% else %}color: var(--text-muted);{% endif %}">
+                {{ r.tab_switches }}
+              </span>
+            </td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="8" style="text-align: center; padding: 48px; color: var(--text-muted);">
+              No student submissions recorded yet for this examination.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

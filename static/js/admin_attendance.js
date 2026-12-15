@@ -100,6 +100,7 @@ class MultiSelectDropdown {
   }
 
   populate(data, label) {
+    if (!this.optionsContainer) return;
     this.optionsContainer.innerHTML = '';
     this.options = [];
     this.selectedValues.clear();
@@ -232,17 +233,20 @@ document.addEventListener("DOMContentLoaded", () => {
     const sectionContainer = document.getElementById('sectionSelectContainer');
 
     const selects = {
-        college: collegeContainer ? new MultiSelectDropdown(collegeContainer, 'College') : null,
-        course: courseContainer ? new MultiSelectDropdown(courseContainer, 'Course') : null,
-        year: yearContainer ? new MultiSelectDropdown(yearContainer, 'Year') : null,
-        semester: semesterContainer ? new MultiSelectDropdown(semesterContainer, 'Semester') : null,
-        section: sectionContainer ? new MultiSelectDropdown(sectionContainer, 'Section') : null,
+        college: (collegeContainer && collegeContainer.querySelector('.multiselect-options')) ? new MultiSelectDropdown(collegeContainer, 'College') : null,
+        course: (courseContainer && courseContainer.querySelector('.multiselect-options')) ? new MultiSelectDropdown(courseContainer, 'Course') : null,
+        year: (yearContainer && yearContainer.querySelector('.multiselect-options')) ? new MultiSelectDropdown(yearContainer, 'Year') : null,
+        semester: (semesterContainer && semesterContainer.querySelector('.multiselect-options')) ? new MultiSelectDropdown(semesterContainer, 'Semester') : null,
+        section: (sectionContainer && sectionContainer.querySelector('.multiselect-options')) ? new MultiSelectDropdown(sectionContainer, 'Section') : null,
     };
 
     // ---------------------------- Fetch Attendance ----------------------------
     async function loadAttendance() {
         const params = new URLSearchParams();
-        if (selects.college) {
+        const lockedCollegeEl = document.getElementById('lockedCollegeId');
+        if (lockedCollegeEl && lockedCollegeEl.value) {
+            params.set('college', lockedCollegeEl.value);
+        } else if (selects.college) {
             const vals = selects.college.getValues();
             if (vals.length > 0) params.set('college', vals.join(','));
         }
@@ -487,7 +491,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
     downloadBtn.addEventListener("click", () => {
         const params = new URLSearchParams();
-        if (selects.college) {
+        const lockedCollegeEl = document.getElementById('lockedCollegeId');
+        if (lockedCollegeEl && lockedCollegeEl.value) {
+            params.set('college', lockedCollegeEl.value);
+        } else if (selects.college) {
             const vals = selects.college.getValues();
             if (vals.length > 0) params.set('college', vals.join(','));
         }

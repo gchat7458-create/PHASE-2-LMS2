@@ -128,11 +128,27 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   // Bind initial DOM rows
+  function bindDomainActions(row) {
+    row.querySelector('.edit-domain-btn').onclick = function() {
+      document.getElementById('domainModalTitle').innerText = 'Edit Domain';
+      document.getElementById('domainId').value = this.dataset.id;
+      document.getElementById('domainName').value = this.dataset.name;
+      const colSelect = document.getElementById('domainCollegeSelect');
+      if (colSelect) colSelect.value = this.dataset.collegeId || '';
+      showModal('domainModal');
+    };
+    row.querySelector('.delete-domain-btn').onclick = function() {
+      openConfirmDelete('domain', this.dataset.id);
+    };
+  }
+
   document.querySelectorAll('.edit-domain-btn').forEach(btn => {
     btn.onclick = function() {
       document.getElementById('domainModalTitle').innerText = 'Edit Domain';
       document.getElementById('domainId').value = this.dataset.id;
       document.getElementById('domainName').value = this.dataset.name;
+      const colSelect = document.getElementById('domainCollegeSelect');
+      if (colSelect) colSelect.value = this.dataset.collegeId || '';
       showModal('domainModal');
     };
   });
@@ -143,6 +159,8 @@ document.addEventListener('DOMContentLoaded', function () {
   document.getElementById('openDomainModalBtn').onclick = function() {
     document.getElementById('domainForm').reset();
     document.getElementById('domainId').value = '';
+    const colSelect = document.getElementById('domainCollegeSelect');
+    if (colSelect) colSelect.value = '';
     document.getElementById('domainModalTitle').innerText = 'Add Domain';
     showModal('domainModal');
   };
@@ -154,12 +172,16 @@ document.addEventListener('DOMContentLoaded', function () {
     e.preventDefault();
     const id = document.getElementById('domainId').value;
     const name = document.getElementById('domainName').value.trim();
+    const colSelect = document.getElementById('domainCollegeSelect');
     const url = id ? URLS.updateDomain.replace('00000000-0000-0000-0000-000000000000', id) : URLS.addDomain;
     
+    const payload = { domain_name: name };
+    if (colSelect) payload.college = colSelect.value || null;
+
     fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') || URLS.csrf },
-      body: JSON.stringify({ domain_name: name })
+      body: JSON.stringify(payload)
     })
     .then(r => r.json())
     .then(data => {
@@ -168,9 +190,15 @@ document.addEventListener('DOMContentLoaded', function () {
           // UPDATE MODE
           const row = document.getElementById(`domain-row-${id}`);
           if (row) {
-            row.querySelector('.td-name').textContent = name;
+            const collegeLabel = (colSelect && colSelect.value) ? colSelect.options[colSelect.selectedIndex].text : 'Global';
+            const badgeBg = (colSelect && colSelect.value) ? '#dcfce7' : '#f1f5f9';
+            const badgeColor = (colSelect && colSelect.value) ? '#15803d' : '#64748b';
+            row.querySelector('.td-name').innerHTML = `${name} <span style="font-size: 0.7rem; background: ${badgeBg}; color: ${badgeColor}; padding: 2px 6px; border-radius: 4px; font-weight: 700; margin-left: 6px;">${collegeLabel}</span>`;
             const editBtn = row.querySelector('.edit-domain-btn');
-            if (editBtn) editBtn.dataset.name = name;
+            if (editBtn) {
+              editBtn.dataset.name = name;
+              if (colSelect) editBtn.dataset.collegeId = colSelect.value || '';
+            }
           }
           
           // Sync select lists in subdomains/modules modals
@@ -182,14 +210,18 @@ document.addEventListener('DOMContentLoaded', function () {
           // CREATE MODE
           const newId = data.domain.id;
           const newName = data.domain.name;
+          const newCollege = data.domain.college || 'Global';
+          const newCollegeId = (colSelect && colSelect.value) ? colSelect.value : '';
+          const badgeBg = (newCollege === 'Global') ? '#f1f5f9' : '#dcfce7';
+          const badgeColor = (newCollege === 'Global') ? '#64748b' : '#15803d';
           const tbody = document.getElementById('domainBody');
           
           const tr = document.createElement('tr');
           tr.id = `domain-row-${newId}`;
           tr.innerHTML = `
-            <td data-label="Name" class="td-name font-semibold">${newName}</td>
+            <td data-label="Name" class="td-name font-semibold">${newName} <span style="font-size: 0.7rem; background: ${badgeBg}; color: ${badgeColor}; padding: 2px 6px; border-radius: 4px; font-weight: 700; margin-left: 6px;">${newCollege}</span></td>
             <td class="table-actions" data-label="Actions">
-              <button class="btn-edit edit-domain-btn" data-id="${newId}" data-name="${newName}" title="Edit">
+              <button class="btn-edit edit-domain-btn" data-id="${newId}" data-name="${newName}" data-college-id="${newCollegeId}" title="Edit">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
               </button>
               <button class="btn-delete delete-domain-btn" data-id="${newId}" title="Delete">
@@ -253,6 +285,8 @@ document.addEventListener('DOMContentLoaded', function () {
       document.getElementById('subId').value = this.dataset.id;
       document.getElementById('subDomainSelect').value = this.dataset.domainId;
       document.getElementById('subName').value = this.dataset.name;
+      const colSelect = document.getElementById('subCollegeSelect');
+      if (colSelect) colSelect.value = this.dataset.collegeId || '';
       showModal('subModal');
     };
     row.querySelector('.delete-subdomain-btn').onclick = function() {
@@ -266,6 +300,8 @@ document.addEventListener('DOMContentLoaded', function () {
       document.getElementById('subId').value = this.dataset.id;
       document.getElementById('subDomainSelect').value = this.dataset.domainId;
       document.getElementById('subName').value = this.dataset.name;
+      const colSelect = document.getElementById('subCollegeSelect');
+      if (colSelect) colSelect.value = this.dataset.collegeId || '';
       showModal('subModal');
     };
   });
@@ -276,6 +312,8 @@ document.addEventListener('DOMContentLoaded', function () {
   document.getElementById('openSubModalBtn').onclick = function() {
     document.getElementById('subForm').reset();
     document.getElementById('subId').value = '';
+    const colSelect = document.getElementById('subCollegeSelect');
+    if (colSelect) colSelect.value = '';
     document.getElementById('subModalTitle').innerText = 'Add Subdomain';
     showModal('subModal');
   };
@@ -288,13 +326,17 @@ document.addEventListener('DOMContentLoaded', function () {
     const id = document.getElementById('subId').value;
     const domainId = document.getElementById('subDomainSelect').value;
     const name = document.getElementById('subName').value.trim();
+    const colSelect = document.getElementById('subCollegeSelect');
     const domainText = subDomainSelect.options[subDomainSelect.selectedIndex].text;
     const url = id ? URLS.updateSubdomain.replace('00000000-0000-0000-0000-000000000000', id) : URLS.addSubdomain;
     
+    const payload = { domain: domainId, subdomain_name: name, id };
+    if (colSelect) payload.college = colSelect.value || null;
+
     fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') || URLS.csrf },
-      body: JSON.stringify({ domain: domainId, subdomain_name: name, id })
+      body: JSON.stringify(payload)
     })
     .then(r => r.json())
     .then(data => {
@@ -304,11 +346,15 @@ document.addEventListener('DOMContentLoaded', function () {
           const row = document.getElementById(`subdomain-row-${id}`);
           if (row) {
             row.querySelector('.badge-domain').textContent = domainText;
-            row.querySelector('.td-name').textContent = name;
+            const collegeLabel = (colSelect && colSelect.value) ? colSelect.options[colSelect.selectedIndex].text : 'Global';
+            const badgeBg = (colSelect && colSelect.value) ? '#dcfce7' : '#f1f5f9';
+            const badgeColor = (colSelect && colSelect.value) ? '#15803d' : '#64748b';
+            row.querySelector('.td-name').innerHTML = `${name} <span style="font-size: 0.7rem; background: ${badgeBg}; color: ${badgeColor}; padding: 2px 6px; border-radius: 4px; font-weight: 700; margin-left: 6px;">${collegeLabel}</span>`;
             const editBtn = row.querySelector('.edit-sub-btn');
             if (editBtn) {
               editBtn.dataset.name = name;
               editBtn.dataset.domainId = domainId;
+              if (colSelect) editBtn.dataset.collegeId = colSelect.value || '';
             }
           }
           showToast('Subdomain updated successfully.');
@@ -317,15 +363,19 @@ document.addEventListener('DOMContentLoaded', function () {
           const newId = data.subdomain.id;
           const newName = data.subdomain.name;
           const newDomain = data.subdomain.domain;
+          const newCollege = data.subdomain.college || 'Global';
+          const newCollegeId = (colSelect && colSelect.value) ? colSelect.value : '';
+          const badgeBg = (newCollege === 'Global') ? '#f1f5f9' : '#dcfce7';
+          const badgeColor = (newCollege === 'Global') ? '#64748b' : '#15803d';
           const tbody = document.getElementById('subBody');
           
           const tr = document.createElement('tr');
           tr.id = `subdomain-row-${newId}`;
           tr.innerHTML = `
             <td data-label="Domain"><span class="badge badge-domain">${newDomain}</span></td>
-            <td data-label="Subdomain" class="td-name font-semibold">${newName}</td>
+            <td data-label="Subdomain" class="td-name font-semibold">${newName} <span style="font-size: 0.7rem; background: ${badgeBg}; color: ${badgeColor}; padding: 2px 6px; border-radius: 4px; font-weight: 700; margin-left: 6px;">${newCollege}</span></td>
             <td class="table-actions" data-label="Actions">
-              <button class="btn-edit edit-sub-btn" data-id="${newId}" data-domain-id="${domainId}" data-name="${newName}" title="Edit">
+              <button class="btn-edit edit-sub-btn" data-id="${newId}" data-domain-id="${domainId}" data-name="${newName}" data-college-id="${newCollegeId}" title="Edit">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
               </button>
               <button class="btn-delete delete-subdomain-btn" data-id="${newId}" title="Delete">
@@ -371,6 +421,8 @@ document.addEventListener('DOMContentLoaded', function () {
       document.getElementById('modDomainSelect').value = this.dataset.domainId;
       loadSubOptions(this.dataset.domainId, this.dataset.subId);
       document.getElementById('moduleNameInput').value = this.dataset.name;
+      const colSelect = document.getElementById('moduleCollegeSelect');
+      if (colSelect) colSelect.value = this.dataset.collegeId || '';
       showModal('moduleModal');
     };
     row.querySelector('.delete-module-btn').onclick = function() {
@@ -385,6 +437,8 @@ document.addEventListener('DOMContentLoaded', function () {
       document.getElementById('modDomainSelect').value = this.dataset.domainId;
       loadSubOptions(this.dataset.domainId, this.dataset.subId);
       document.getElementById('moduleNameInput').value = this.dataset.name;
+      const colSelect = document.getElementById('moduleCollegeSelect');
+      if (colSelect) colSelect.value = this.dataset.collegeId || '';
       showModal('moduleModal');
     };
   });
@@ -396,6 +450,8 @@ document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('moduleForm').reset();
     document.getElementById('moduleId').value = '';
     document.getElementById('modSubSelect').innerHTML = '<option value="">-- Optional --</option>';
+    const colSelect = document.getElementById('moduleCollegeSelect');
+    if (colSelect) colSelect.value = '';
     document.getElementById('moduleModalTitle').innerText = 'Add Module';
     showModal('moduleModal');
   };
@@ -409,16 +465,20 @@ document.addEventListener('DOMContentLoaded', function () {
     const domId = document.getElementById('modDomainSelect').value;
     const subId = document.getElementById('modSubSelect').value;
     const name = document.getElementById('moduleNameInput').value.trim();
+    const colSelect = document.getElementById('moduleCollegeSelect');
     
     const domainText = modDomainSelect.options[modDomainSelect.selectedIndex].text;
     const subText = modSubSelect.selectedIndex >= 0 ? modSubSelect.options[modSubSelect.selectedIndex].text : '-';
     
     const url = id ? URLS.updateModule.replace('00000000-0000-0000-0000-000000000000', id) : URLS.addModule;
     
+    const payload = { domain: domId, subdomain: subId, module_name: name };
+    if (colSelect) payload.college = colSelect.value || null;
+
     fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') || URLS.csrf },
-      body: JSON.stringify({ domain: domId, subdomain: subId, module_name: name })
+      body: JSON.stringify(payload)
     })
     .then(r => r.json())
     .then(data => {
@@ -429,12 +489,16 @@ document.addEventListener('DOMContentLoaded', function () {
           if (row) {
             row.querySelector('.badge-domain').textContent = domainText;
             row.querySelector('.badge-subdomain').textContent = subId ? subText : '-';
-            row.querySelector('.td-name').textContent = name;
+            const collegeLabel = (colSelect && colSelect.value) ? colSelect.options[colSelect.selectedIndex].text : 'Global';
+            const badgeBg = (colSelect && colSelect.value) ? '#dcfce7' : '#f1f5f9';
+            const badgeColor = (colSelect && colSelect.value) ? '#15803d' : '#64748b';
+            row.querySelector('.td-name').innerHTML = `${name} <span style="font-size: 0.7rem; background: ${badgeBg}; color: ${badgeColor}; padding: 2px 6px; border-radius: 4px; font-weight: 700; margin-left: 6px;">${collegeLabel}</span>`;
             const editBtn = row.querySelector('.edit-module-btn');
             if (editBtn) {
               editBtn.dataset.name = name;
               editBtn.dataset.domainId = domId;
               editBtn.dataset.subId = subId;
+              if (colSelect) editBtn.dataset.collegeId = colSelect.value || '';
             }
           }
           showToast('Module updated successfully.');
@@ -442,6 +506,10 @@ document.addEventListener('DOMContentLoaded', function () {
           // CREATE MODE
           const newId = data.module.id;
           const newName = data.module.name;
+          const newCollege = data.module.college || 'Global';
+          const newCollegeId = (colSelect && colSelect.value) ? colSelect.value : '';
+          const badgeBg = (newCollege === 'Global') ? '#f1f5f9' : '#dcfce7';
+          const badgeColor = (newCollege === 'Global') ? '#64748b' : '#15803d';
           const tbody = document.getElementById('moduleBody');
           
           const tr = document.createElement('tr');
@@ -449,9 +517,9 @@ document.addEventListener('DOMContentLoaded', function () {
           tr.innerHTML = `
             <td data-label="Domain"><span class="badge badge-domain">${domainText}</span></td>
             <td data-label="Subdomain"><span class="badge badge-subdomain">${subId ? subText : '-'}</span></td>
-            <td data-label="Module" class="td-name font-semibold">${newName}</td>
+            <td data-label="Module" class="td-name font-semibold">${newName} <span style="font-size: 0.7rem; background: ${badgeBg}; color: ${badgeColor}; padding: 2px 6px; border-radius: 4px; font-weight: 700; margin-left: 6px;">${newCollege}</span></td>
             <td class="table-actions" data-label="Actions">
-              <button class="btn-edit edit-module-btn" data-id="${newId}" data-domain-id="${domId}" data-sub-id="${subId}" data-name="${newName}" title="Edit">
+              <button class="btn-edit edit-module-btn" data-id="${newId}" data-domain-id="${domId}" data-sub-id="${subId}" data-name="${newName}" data-college-id="${newCollegeId}" title="Edit">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
               </button>
               <button class="btn-delete delete-module-btn" data-id="${newId}" title="Delete">

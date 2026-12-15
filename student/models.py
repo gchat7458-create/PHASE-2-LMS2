@@ -24,6 +24,7 @@ class StudentProfile(models.Model):
         help_text="Passed out / graduation year (e.g. 2025, 2026). Used to separate batches for pause/resume."
     )
     resume = models.FileField(upload_to='resumes/', blank=True, null=True)
+    resume_data = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     is_current = models.BooleanField(default=True)
     
@@ -49,6 +50,24 @@ class StudentProfile(models.Model):
 
     def __str__(self):
         return f"{self.user.first_name} - {self.usn} - {self.college} - Y{self.year}S{self.semester}"
+
+
+class StudentResume(models.Model):
+    """Saved ATS resume versions created by a student on the platform."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    student = models.ForeignKey(StudentProfile, on_delete=models.CASCADE, related_name='resumes')
+    title = models.CharField(max_length=120, default='ATS Resume')
+    resume_file = models.FileField(upload_to='resumes/', blank=True, null=True)
+    resume_data = models.JSONField(default=dict, blank=True)
+    is_primary = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-is_primary', '-updated_at', '-created_at']
+
+    def __str__(self):
+        return f"{self.student.usn} - {self.title}"
 
 
 RATING_CHOICES = [(i, str(i)) for i in range(1, 6)]
@@ -123,8 +142,23 @@ class SessionTrainerFeedback(models.Model):
         return f"{self.trainer.user.first_name} - {self.session.date} (Slot {self.session.slot_no})" 
 
 
-from django.db.models.signals import post_delete
+from django.db.models.signals import pre_delete, post_delete
 from django.dispatch import receiver
+
+
+@receiver(pre_delete, sender=StudentProfile)
+def cleanup_legacy_compiler_jobs_for_student(sender, instance, **kwargs):
+    """Remove legacy lms_compiler_compilerjob rows referencing this student before delete."""
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        if 'lms_compiler_compilerjob' in connection.introspection.table_names(cursor):
+            student_pk = instance.pk.hex if connection.vendor == 'sqlite' else str(instance.pk)
+            cursor.execute(
+                "DELETE FROM lms_compiler_compilerjob WHERE student_id = %s",
+                [student_pk],
+            )
+
 
 @receiver(post_delete, sender=StudentProfile)
 def delete_student_user(sender, instance, **kwargs):

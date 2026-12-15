@@ -1,0 +1,554 @@
+{% extends 'student_base.html' %}
+{% load static %}
+
+{% block title %}Submission Confirmed - ATOM{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" crossorigin="anonymous" />
+<style nonce="{{ request.csp_nonce }}">
+  .ty-universe {
+    position: relative;
+    min-height: calc(100vh - 96px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 32px 18px;
+    background: #f5f9f6;
+    overflow: hidden;
+  }
+
+  body.dark-mode .ty-universe {
+    background: #050a08;
+  }
+
+  .ty-cyber-grid {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(to right, rgba(0, 128, 55, 0.07) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(0, 128, 55, 0.07) 1px, transparent 1px);
+    background-size: 36px 36px;
+    mask-image: radial-gradient(circle at 50% 45%, #000 35%, transparent 88%);
+    -webkit-mask-image: radial-gradient(circle at 50% 45%, #000 35%, transparent 88%);
+  }
+
+  .ty-orb {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(72px);
+    pointer-events: none;
+    opacity: 0.45;
+  }
+
+  .ty-orb-1 {
+    width: 340px;
+    height: 340px;
+    top: -80px;
+    left: 12%;
+    background: rgba(0, 128, 55, 0.25);
+  }
+
+  .ty-orb-2 {
+    width: 300px;
+    height: 300px;
+    bottom: -90px;
+    right: 12%;
+    background: rgba(16, 185, 129, 0.22);
+  }
+
+  .ty-hud-card {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    max-width: 620px;
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1.5px solid rgba(0, 128, 55, 0.35);
+    border-radius: 26px;
+    padding: 36px 34px 32px;
+    box-shadow:
+      0 26px 60px rgba(9, 13, 11, 0.1),
+      0 0 0 1px rgba(255, 255, 255, 0.7) inset;
+    text-align: center;
+    animation: tyRise 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  body.dark-mode .ty-hud-card {
+    background: rgba(10, 17, 14, 0.92);
+    border-color: rgba(16, 185, 129, 0.42);
+    box-shadow: 0 28px 68px rgba(0, 0, 0, 0.55);
+  }
+
+  /* Corner HUD Brackets */
+  .ty-hud-card::before,
+  .ty-hud-card::after {
+    content: "";
+    position: absolute;
+    width: 24px;
+    height: 24px;
+    border-color: #008037;
+    border-style: solid;
+    pointer-events: none;
+  }
+
+  .ty-hud-card::before {
+    top: 12px;
+    left: 12px;
+    border-width: 2.5px 0 0 2.5px;
+    border-radius: 8px 0 0 0;
+  }
+
+  .ty-hud-card::after {
+    bottom: 12px;
+    right: 12px;
+    border-width: 0 2.5px 2.5px 0;
+    border-radius: 0 0 8px 0;
+  }
+
+  @keyframes tyRise {
+    from { opacity: 0; transform: translateY(18px) scale(0.97); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  .ty-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 14px;
+    border-radius: 999px;
+    background: rgba(0, 128, 55, 0.1);
+    border: 1px solid rgba(0, 128, 55, 0.28);
+    color: #008037;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    margin-bottom: 20px;
+  }
+
+  body.dark-mode .ty-kicker {
+    color: #34d399;
+    background: rgba(16, 185, 129, 0.14);
+  }
+
+  .ty-live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #10b981;
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+    animation: tyPulse 1.8s infinite;
+  }
+
+  @keyframes tyPulse {
+    0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+    70% { box-shadow: 0 0 0 9px rgba(16, 185, 129, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+  }
+
+  /* Orbital Holographic Emblem */
+  .ty-orbital-wrap {
+    position: relative;
+    width: 108px;
+    height: 108px;
+    margin: 0 auto 20px;
+    display: grid;
+    place-items: center;
+  }
+
+  .ty-orbit-ring {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 2px dashed rgba(0, 128, 55, 0.45);
+    animation: tySpin 14s linear infinite;
+  }
+
+  .ty-orbit-ring-inner {
+    position: absolute;
+    inset: 9px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    border-top-color: #008037;
+    border-right-color: #10b981;
+    animation: tySpinRev 5s linear infinite;
+  }
+
+  .ty-orbital-wrap.warn .ty-orbit-ring { border-color: rgba(217, 119, 6, 0.45); }
+  .ty-orbital-wrap.warn .ty-orbit-ring-inner { border-top-color: #d97706; border-right-color: #f59e0b; }
+
+  @keyframes tySpin { to { transform: rotate(360deg); } }
+  @keyframes tySpinRev { to { transform: rotate(-360deg); } }
+
+  .ty-emblem-core {
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: linear-gradient(135deg, #008037 0%, #10b981 100%);
+    color: #ffffff;
+    font-size: 2rem;
+    box-shadow: 0 10px 26px rgba(0, 128, 55, 0.34);
+  }
+
+  .ty-orbital-wrap.warn .ty-emblem-core {
+    background: linear-gradient(135deg, #d97706 0%, #f59e0b 100%);
+    box-shadow: 0 10px 26px rgba(217, 119, 6, 0.34);
+  }
+
+  .ty-title {
+    margin: 0 0 8px;
+    font-size: clamp(1.55rem, 3vw, 2rem);
+    font-weight: 850;
+    letter-spacing: -0.025em;
+    color: #090d0b;
+  }
+
+  body.dark-mode .ty-title {
+    color: #f8fafc;
+  }
+
+  .ty-sub {
+    margin: 0 auto 22px;
+    max-width: 470px;
+    font-size: 0.95rem;
+    line-height: 1.55;
+    color: #475569;
+  }
+
+  body.dark-mode .ty-sub {
+    color: #94a3b8;
+  }
+
+  /* Pipeline Stages */
+  .ty-pipeline {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+
+  .ty-stage {
+    padding: 10px 8px;
+    border-radius: 12px;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+
+  body.dark-mode .ty-stage {
+    background: #0f1a15;
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+
+  .ty-stage.done {
+    border-color: rgba(0, 128, 55, 0.35);
+    background: rgba(0, 128, 55, 0.06);
+  }
+
+  .ty-stage-icon {
+    font-size: 0.95rem;
+    color: #008037;
+  }
+
+  body.dark-mode .ty-stage-icon {
+    color: #34d399;
+  }
+
+  .ty-stage-lbl {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #090d0b;
+  }
+
+  body.dark-mode .ty-stage-lbl {
+    color: #e2e8f0;
+  }
+
+  /* Metadata HUD Chips */
+  .ty-meta-strip {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-bottom: 20px;
+  }
+
+  .ty-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 13px;
+    border-radius: 10px;
+    background: #090d0b;
+    color: #ffffff;
+    font-size: 0.79rem;
+    font-weight: 700;
+  }
+
+  .ty-chip.emerald {
+    background: #008037;
+  }
+
+  .ty-chip.outline {
+    background: transparent;
+    color: #090d0b;
+    border: 1px solid #cbd5e1;
+    font-family: ui-monospace, monospace;
+  }
+
+  body.dark-mode .ty-chip.outline {
+    color: #e2e8f0;
+    border-color: rgba(255, 255, 255, 0.2);
+  }
+
+  .ty-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    text-align: left;
+    padding: 13px 16px;
+    border-radius: 14px;
+    margin-bottom: 22px;
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+
+  .ty-notice.info {
+    background: rgba(0, 128, 55, 0.08);
+    border: 1px solid rgba(0, 128, 55, 0.25);
+    color: #064e3b;
+  }
+
+  body.dark-mode .ty-notice.info {
+    color: #a7f3d0;
+  }
+
+  .ty-notice.warn {
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    color: #92400e;
+  }
+
+  .ty-notice i {
+    font-size: 1.15rem;
+    margin-top: 2px;
+    flex-shrink: 0;
+  }
+
+  .ty-redirect-bar-wrap {
+    margin: 0 auto 22px;
+    max-width: 340px;
+  }
+
+  .ty-redirect-text {
+    font-family: ui-monospace, monospace;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #475569;
+    margin-bottom: 6px;
+  }
+
+  body.dark-mode .ty-redirect-text {
+    color: #94a3b8;
+  }
+
+  .ty-redirect-track {
+    height: 5px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.1);
+    overflow: hidden;
+  }
+
+  body.dark-mode .ty-redirect-track {
+    background: rgba(255, 255, 255, 0.12);
+  }
+
+  .ty-redirect-fill {
+    height: 100%;
+    width: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #008037 0%, #34d399 100%);
+    transition: width 1s linear;
+  }
+
+  .ty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+
+  .ty-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 12px 28px;
+    border-radius: 12px;
+    font-size: 0.94rem;
+    font-weight: 800;
+    text-decoration: none;
+    transition: all 0.22s ease;
+  }
+
+  .ty-btn-primary {
+    background: linear-gradient(135deg, #008037 0%, #059669 100%);
+    color: #ffffff;
+    box-shadow: 0 8px 20px rgba(0, 128, 55, 0.28);
+  }
+
+  .ty-btn-primary:hover {
+    background: #090d0b;
+    color: #ffffff;
+    transform: translateY(-2px);
+    box-shadow: 0 12px 26px rgba(9, 13, 11, 0.25);
+  }
+
+  .ty-btn-outline {
+    background: #ffffff;
+    color: #090d0b;
+    border: 1.5px solid #090d0b;
+  }
+
+  .ty-btn-outline:hover {
+    background: #090d0b;
+    color: #ffffff;
+    transform: translateY(-2px);
+  }
+
+  @media (max-width: 560px) {
+    .ty-hud-card { padding: 28px 18px; }
+    .ty-pipeline { grid-template-columns: 1fr; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="ty-universe">
+  <div class="ty-cyber-grid" aria-hidden="true"></div>
+  <div class="ty-orb ty-orb-1" aria-hidden="true"></div>
+  <div class="ty-orb ty-orb-2" aria-hidden="true"></div>
+
+  <div class="ty-hud-card">
+    <div class="ty-kicker">
+      <span class="ty-live-dot"></span>
+      <span>Transmission Confirmed &bull; Record Locked</span>
+    </div>
+
+    <div class="ty-orbital-wrap {% if tab_exceeded %}warn{% endif %}">
+      <div class="ty-orbit-ring"></div>
+      <div class="ty-orbit-ring-inner"></div>
+      <div class="ty-emblem-core">
+        {% if tab_exceeded %}
+          <i class="fa-solid fa-shield-halved"></i>
+        {% else %}
+          <i class="fa-solid fa-check"></i>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if tab_exceeded %}
+      <h1 class="ty-title">Exam Automatically Submitted</h1>
+      <div class="ty-notice warn">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+        <div>
+          <strong>Tab Switch Limit Exceeded</strong><br>
+          Your assessment session was locked and submitted automatically after reaching the allowed tab-switch limit. All answers entered have been recorded.
+        </div>
+      </div>
+    {% else %}
+      <h1 class="ty-title">Thank You! Exam Submitted</h1>
+      <p class="ty-sub">
+        Your assessment responses for <strong>{{ exam_title }}</strong> have been securely encrypted and stored in the evaluation ledger.
+      </p>
+    {% endif %}
+
+    <div class="ty-meta-strip">
+      <span class="ty-chip emerald">
+        <i class="fa-solid fa-file-signature"></i>
+        <span>{{ exam_title }}</span>
+      </span>
+      {% if result %}
+      <span class="ty-chip outline">
+        REF #{{ result.id }}
+      </span>
+      {% endif %}
+      {% if submitted_at %}
+      <span class="ty-chip">
+        <i class="fa-regular fa-clock"></i>
+        <span>{{ submitted_at|date:"d M Y, h:i A" }}</span>
+      </span>
+      {% endif %}
+    </div>
+
+    <div class="ty-pipeline">
+      <div class="ty-stage done">
+        <i class="fa-solid fa-lock ty-stage-icon"></i>
+        <span class="ty-stage-lbl">Answers Locked</span>
+      </div>
+      <div class="ty-stage done">
+        <i class="fa-solid fa-database ty-stage-icon"></i>
+        <span class="ty-stage-lbl">Saved to Server</span>
+      </div>
+      <div class="ty-stage {% if result_released %}done{% endif %}">
+        <i class="fa-solid {% if result_released %}fa-chart-line{% else %}fa-hourglass-half{% endif %} ty-stage-icon"></i>
+        <span class="ty-stage-lbl">{% if result_released %}Results Released{% else %}Result Pending{% endif %}</span>
+      </div>
+    </div>
+
+    {% if not result_released %}
+    <div class="ty-notice info">
+      <i class="fa-solid fa-circle-info"></i>
+      <div>
+        Scores and detailed feedback will become available on your Performance dashboard once released by your administrator.
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="ty-redirect-bar-wrap">
+      <div class="ty-redirect-text">Returning to Dashboard in <span id="tyCountdown">12</span>s...</div>
+      <div class="ty-redirect-track"><div class="ty-redirect-fill" id="tyProgressFill"></div></div>
+    </div>
+
+    <div class="ty-actions">
+      {% if result_released and result %}
+      <a href="{% url 'view_exam_result' %}?result_id={{ result.id }}" class="ty-btn ty-btn-outline">
+        <i class="fa-solid fa-chart-bar"></i>
+        <span>View Detailed Result</span>
+      </a>
+      {% endif %}
+      <a href="{% url 'student_home_page' %}" id="tyDashboardBtn" class="ty-btn ty-btn-primary">
+        <i class="fa-solid fa-house"></i>
+        <span>Go to Dashboard</span>
+      </a>
+    </div>
+  </div>
+</section>
+
+<script nonce="{{ request.csp_nonce }}">
+  document.addEventListener("DOMContentLoaded", function () {
+    let remaining = 12;
+    const total = 12;
+    const countEl = document.getElementById("tyCountdown");
+    const fillEl = document.getElementById("tyProgressFill");
+    const dashHref = document.getElementById("tyDashboardBtn")?.getAttribute("href") || "{% url 'student_home_page' %}";
+
+    const timer = setInterval(function () {
+      remaining -= 1;
+      if (countEl) countEl.textContent = String(Math.max(0, remaining));
+      if (fillEl) fillEl.style.width = `${Math.max(0, (remaining / total) * 100)}%`;
+      if (remaining <= 0) {
+        clearInterval(timer);
+        window.location.replace(dashHref);
+      }
+    }, 1000);
+  });
+</script>
+{% endblock %}

@@ -22,7 +22,7 @@
 
 {% block content %}
 <div class="practice-container p-4 md:p-6" id="testListContainer">
-  <h2 class="text-3xl font-bold mb-4">Practice Tests</h2>
+  <h2 class="text-3xl font-bold mb-4">Scheduled Practice Tests</h2>
   <div class="mb-4 flex flex-col md:flex-row gap-3 items-start md:items-center hidden" style="display: none;">
     <label for="domain" class="font-semibold">Select Domain:</label>
     <select id="domain" class="flex-1 md:flex-initial px-3 py-2 border border-gray-300 rounded"></select>
@@ -67,6 +67,7 @@
 
 {% block extra_script %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js" integrity="sha384-DhxhYObIMeMNGyAG7iK11OHzBIKyEIeRL0ad1iFPAOwZB8iirUlTT0O/WJJUk8+o" crossorigin="anonymous"></script>
+<<<<<<< Updated upstream
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/selection/active-line.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js"></script>
@@ -77,4 +78,11 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/php/php.min.js"></script>
 <script src="{% static 'js/exam_compiler.js' %}?v=2.28" nonce="{{ request.csp_nonce }}"></script>
 <script src="{% static 'js/practice_test.js' %}?v=4.3" nonce="{{ request.csp_nonce }}"></script>
+=======
+{% if college_features and not college_features.enable_compiler %}
+<script nonce="{{ request.csp_nonce }}">window.COLLEGE_COMPILER_DISABLED = true;</script>
+{% endif %}
+<script src="{% static 'js/exam_compiler.js' %}?v=2.8" nonce="{{ request.csp_nonce }}"></script>
+<script src="{% static 'js/practice_test.js' %}?v=4.0" nonce="{{ request.csp_nonce }}"></script>
+>>>>>>> Stashed changes
 {% endblock %}

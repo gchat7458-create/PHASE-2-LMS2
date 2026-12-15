@@ -1,124 +1,381 @@
 {% extends 'admin_base.html' %}
 {% load static %}
 
-{% block title %}Admin Dashboard{% endblock %}
+{% block title %}Admin Command Center{% endblock %}
 
 {% block extra_head %}
-<link rel="stylesheet" href="{% static 'css/admin_dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'css/admin_dashboard.css' %}?v=3.0">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"
+        integrity="sha384-DhxhYObIMeMNGyAG7iK11OHzBIKyEIeRL0ad1iFPAOwZB8iirUlTT0O/WJJUk8+o"
+        crossorigin="anonymous"></script>
 {% endblock %}
 
 {% block content %}
 <section class="dash-wrap animate-fade-in" id="adminDashboard" data-stats-url="{% url 'admin_dashboard_stats_api' %}">
-  
-  <!-- Hero Section -->
-  <div class="dash-hero">
-    <span class="dash-kicker">Workspace <span id="statsUpdatedAt">Live</span></span>
-    <h1 class="dash-title">Welcome to Admin Dashboard</h1>
-    <p class="dash-subtitle">Manage core LMS operations from one place with faster access to your most-used admin tools.</p>
+  <div class="cyber-bg-grid" aria-hidden="true"></div>
+
+  <!-- FUTURISTIC COMMAND HERO -->
+  <header class="dash-hero spotlight-card">
+    <div class="hero-top-bar">
+      <div class="telemetry-badges">
+        <span class="dash-kicker">
+          <span class="pulse-dot"></span>
+          <span>Command Telemetry</span>
+          <span id="statsUpdatedAt" class="sync-stamp">Live</span>
+        </span>
+        <span class="clock-chip" id="dashLiveClock">--:--:--</span>
+      </div>
+
+      <div class="hero-controls">
+        <button type="button" id="dashCommandTrigger" class="cmd-trigger-btn" title="Quick jump (Ctrl+K)">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+          <span>Quick Jump</span>
+          <kbd>Ctrl+K</kbd>
+        </button>
+        <button type="button" id="dashThemeToggle" class="theme-switch-btn" aria-label="Toggle futuristic dark or clean light theme">
+          <span class="theme-icon" id="dashThemeIcon">◐</span>
+          <span id="dashThemeLabel">Cyber Dark</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="hero-main">
+      <div>
+        <h1 class="dash-title">Atom LMS Command Center</h1>
+        <p class="dash-subtitle">Real-time institutional telemetry, student onboarding funnel, assessment analytics, and multi-period audit exports.</p>
+      </div>
+      <div class="hero-health-pill">
+        <span class="health-ring"></span>
+        <div>
+          <span class="health-lbl">Platform Sync</span>
+          <strong class="health-val" id="heroSyncRate">{{ tracker.summary.verification_rate_pct|default:"0" }}% Verified</strong>
+        </div>
+      </div>
+    </div>
 
     <div class="dash-quick">
       <a class="dash-btn dash-btn-primary" href="{% url 'admin_assessment_page' %}">
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-        <span>Go to Assessments</span>
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.3"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+        <span>Assessments</span>
       </a>
       <a class="dash-btn dash-btn-primary" href="{% url 'admin_registration' %}">
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/></svg>
-        <span>Open Registration</span>
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.3"><path stroke-linecap="round" stroke-linejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/></svg>
+        <span>Registration</span>
+      </a>
+      <a class="dash-btn dash-btn-soft" href="{% url 'admin_student_performance_page' %}">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.3"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3v18h18M7 14l3-3 4 4 5-5"/></svg>
+        <span>Exam Comparison</span>
       </a>
       <a class="dash-btn dash-btn-soft" href="{% url 'admin_schedule_page' %}">
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-        <span>Manage Schedule</span>
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.3"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+        <span>Schedule</span>
       </a>
+      {% if request.user.role == 'admin' %}
+      <a class="dash-btn dash-btn-soft" href="{% url 'admin_control_panel' %}">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.3"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 12h10M12 7v10"/></svg>
+        <span>Control Panel</span>
+      </a>
+      {% endif %}
     </div>
-  </div>
+  </header>
 
-  <!-- Live Statistics Metrics Cards -->
+  <!-- INTERACTIVE LIVE TELEMETRY CARDS -->
   <div class="dash-stats" aria-label="Dashboard statistics">
-    
-    <!-- Students -->
-    <article class="stat-card glass-panel">
+    <article class="stat-card glass-panel spotlight-card interactive-stat" data-jump-tab="registered" title="Click to inspect registered students">
       <div class="stat-card-header">
-        <div class="stat-icon bg-blue"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/></svg></div>
+        <div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg></div>
         <p class="stat-label">Students</p>
+        <span class="stat-jump-hint">Inspect &rarr;</span>
       </div>
       <p class="stat-value" id="stat-students">{{ stats.students|default:"0" }}</p>
       <p class="stat-note">Registered learners</p>
     </article>
 
-    <!-- Colleges -->
-    <article class="stat-card glass-panel">
+    <article class="stat-card glass-panel spotlight-card interactive-stat" data-jump-tab="college" title="Click to inspect colleges & plans">
       <div class="stat-card-header">
-        <div class="stat-icon bg-emerald"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg></div>
+        <div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg></div>
         <p class="stat-label">Colleges</p>
+        <span class="stat-jump-hint">Inspect &rarr;</span>
       </div>
       <p class="stat-value" id="stat-colleges">{{ stats.colleges|default:"0" }}</p>
       <p class="stat-note" id="stat-active-colleges-note">{{ stats.active_colleges|default:"0" }} currently active</p>
     </article>
 
-    <!-- Courses -->
-    <article class="stat-card glass-panel">
+    <article class="stat-card glass-panel spotlight-card interactive-stat" data-jump-tab="college" title="Click to view college courses">
       <div class="stat-card-header">
-        <div class="stat-icon bg-teal"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg></div>
+        <div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg></div>
         <p class="stat-label">Courses</p>
+        <span class="stat-jump-hint">Inspect &rarr;</span>
       </div>
       <p class="stat-value" id="stat-courses">{{ stats.courses|default:"0" }}</p>
       <p class="stat-note" id="stat-sections-note">Sections: {{ stats.sections|default:"0" }}</p>
     </article>
 
-    <!-- Trainers -->
-    <article class="stat-card glass-panel">
+    <article class="stat-card glass-panel spotlight-card interactive-stat" data-jump-tab="sessions" title="Click to inspect trainer sessions">
       <div class="stat-card-header">
-        <div class="stat-icon bg-purple"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 14l9-5-9-5-9 5 9 5z"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 14l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z"/><path stroke-linecap="round" stroke-linejoin="round" d="M21 12v7a2 2 0 01-2 2h-3"/></svg></div>
+        <div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 14l9-5-9-5-9 5 9 5z"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 14l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z"/></svg></div>
         <p class="stat-label">Trainers</p>
+        <span class="stat-jump-hint">Inspect &rarr;</span>
       </div>
       <p class="stat-value" id="stat-trainers">{{ stats.trainers|default:"0" }}</p>
       <p class="stat-note">Total trainer profiles</p>
     </article>
 
-    <!-- Domains -->
-    <article class="stat-card glass-panel">
+    <article class="stat-card glass-panel spotlight-card interactive-stat" data-jump-tab="exams" title="Click to inspect domain exams">
       <div class="stat-card-header">
-        <div class="stat-icon bg-indigo"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9"/></svg></div>
+        <div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15.3 15.3 0 014 9 15.3 15.3 0 01-4 9 15.3 15.3 0 01-4-9 15.3 15.3 0 014-9z"/></svg></div>
         <p class="stat-label">Domains</p>
+        <span class="stat-jump-hint">Inspect &rarr;</span>
       </div>
       <p class="stat-value" id="stat-domains">{{ stats.domains|default:"0" }}</p>
       <p class="stat-note" id="stat-subdomains-note">Subdomains: {{ stats.subdomains|default:"0" }}</p>
     </article>
 
-    <!-- Exams -->
-    <article class="stat-card glass-panel">
+    <article class="stat-card glass-panel spotlight-card interactive-stat" data-jump-tab="exams" title="Click to inspect created & scheduled exams">
       <div class="stat-card-header">
-        <div class="stat-icon bg-orange"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg></div>
+        <div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg></div>
         <p class="stat-label">Exams</p>
+        <span class="stat-jump-hint">Inspect &rarr;</span>
       </div>
       <p class="stat-value" id="stat-exams">{{ stats.exams|default:"0" }}</p>
       <p class="stat-note" id="stat-scheduled-exams-note">Scheduled: {{ stats.scheduled_exams|default:"0" }}</p>
     </article>
 
-    <!-- Sessions -->
-    <article class="stat-card glass-panel">
+    <article class="stat-card glass-panel spotlight-card interactive-stat" data-jump-tab="sessions" title="Click to inspect training sessions & attendance">
       <div class="stat-card-header">
-        <div class="stat-icon bg-rose"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div>
+        <div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div>
         <p class="stat-label">Sessions</p>
+        <span class="stat-jump-hint">Inspect &rarr;</span>
       </div>
       <p class="stat-value" id="stat-sessions">{{ stats.sessions|default:"0" }}</p>
       <p class="stat-note" id="stat-today-sessions-note">Today: {{ stats.today_sessions|default:"0" }}</p>
     </article>
 
-    <!-- Feedback -->
-    <article class="stat-card glass-panel">
+    <article class="stat-card glass-panel spotlight-card interactive-stat" data-jump-tab="followup" title="Click to inspect student auth follow-up & feedback">
       <div class="stat-card-header">
-        <div class="stat-icon bg-blue"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg></div>
+        <div class="stat-icon"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg></div>
         <p class="stat-label">Feedback</p>
+        <span class="stat-jump-hint">Inspect &rarr;</span>
       </div>
       <p class="stat-value" id="stat-feedback">{{ stats.feedback_entries|default:"0" }}</p>
       <p class="stat-note">Submitted entries</p>
     </article>
-
   </div>
+
+  <!-- COMPLETE PLATFORM & EXAM TRACKER CONSOLE -->
+  <section class="tracker-panel glass-panel spotlight-card" id="trackerSection"
+           data-tracker-url="{% url 'admin_dashboard_tracker_api' %}"
+           data-download-url="{% url 'admin_dashboard_tracker_download' %}"
+           data-resend-url="{% url 'admin_dashboard_tracker_resend_verification' %}">
+    {% csrf_token %}
+
+    <div class="tracker-header">
+      <div>
+        <div class="tracker-eyebrow">Live Telemetry &amp; Audit Matrix</div>
+        <h2 class="tracker-title">Complete Activity &amp; Exam Tracker</h2>
+        <p class="tracker-subtitle" id="trackerRangeSubtitle">
+          Showing: {{ tracker.period_label }} ({{ tracker.start_date }} to {{ tracker.end_date }}) — {{ tracker.college_name }}
+        </p>
+      </div>
+      <div class="tracker-header-actions">
+        {% if tracker.colleges %}
+        <div class="tracker-college-group">
+          <select id="trackerCollegeFilter" class="tracker-select" aria-label="Filter tracker by college">
+            <option value="all">All Colleges</option>
+            {% for col in tracker.colleges %}
+            <option value="{{ col.id }}" {% if tracker.college_id == col.id %}selected{% endif %}>{{ col.name }}</option>
+            {% endfor %}
+          </select>
+          <button type="button" id="trackerShowDataBtn" class="tracker-apply-btn tracker-show-btn">
+            Show Data
+          </button>
+        </div>
+        {% endif %}
+        <button type="button" id="trackerRefreshBtn" class="tracker-refresh-btn" title="Refresh tracker metrics">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          <span>Refresh</span>
+        </button>
+        <a id="trackerDownloadBtn"
+           class="dash-btn dash-btn-primary tracker-download-btn"
+           href="{% url 'admin_dashboard_tracker_download' %}?period={{ tracker.period }}&start_date={{ tracker.start_date }}&end_date={{ tracker.end_date }}&college_id={{ tracker.college_id }}">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/></svg>
+          <span>Download Excel Tracker (.xlsx)</span>
+        </a>
+      </div>
+    </div>
+
+    <!-- Period Filter Controls -->
+    <div class="tracker-filters">
+      <div class="tracker-period-pills" role="group" aria-label="Tracker time period">
+        <button type="button" class="period-pill" data-period="day">Each Day</button>
+        <button type="button" class="period-pill" data-period="week">Week (7D)</button>
+        <button type="button" class="period-pill active" data-period="month">Month (30D)</button>
+        <button type="button" class="period-pill" data-period="3months">3 Months</button>
+        <button type="button" class="period-pill" data-period="6months">6 Months</button>
+        <button type="button" class="period-pill" data-period="1year">1 Year</button>
+        <button type="button" class="period-pill" data-period="custom">Custom Date</button>
+      </div>
+      <div class="tracker-custom-range" id="trackerCustomRange" style="display: none;">
+        <label for="trackerStartDate">From</label>
+        <input type="date" id="trackerStartDate" value="{{ tracker.start_date }}">
+        <label for="trackerEndDate">To</label>
+        <input type="date" id="trackerEndDate" value="{{ tracker.end_date }}">
+        <button type="button" id="trackerApplyCustomBtn" class="tracker-apply-btn">Apply</button>
+      </div>
+    </div>
+
+    <!-- Tracker Summary Metrics -->
+    <div class="tracker-kpi-grid">
+      <div class="tracker-kpi" data-kpi-tab="exams">
+        <span class="kpi-label">Exams Created</span>
+        <strong class="kpi-value" id="trk-exams-created">{{ tracker.summary.exams_created|default:"0" }}</strong>
+        <span class="kpi-sub" id="trk-exams-created-sub">Exams: {{ tracker.summary.regular_exams_created|default:"0" }} | Practice: {{ tracker.summary.practice_tests_created|default:"0" }}</span>
+      </div>
+      <div class="tracker-kpi" data-kpi-tab="exams">
+        <span class="kpi-label">Exams Scheduled</span>
+        <strong class="kpi-value" id="trk-exams-scheduled">{{ tracker.summary.exams_scheduled|default:"0" }}</strong>
+        <span class="kpi-sub" id="trk-exams-scheduled-sub">Exam: {{ tracker.summary.regular_scheduled|default:"0" }} | Practice: {{ tracker.summary.practice_scheduled|default:"0" }} | 1-Time: {{ tracker.summary.pre_assessments_scheduled|default:"0" }}</span>
+      </div>
+      <div class="tracker-kpi" data-kpi-tab="taken">
+        <span class="kpi-label">Exams Taken</span>
+        <strong class="kpi-value" id="trk-exams-taken">{{ tracker.summary.exams_taken|default:"0" }}</strong>
+        <span class="kpi-sub" id="trk-exam-submissions-sub">Submissions: {{ tracker.summary.exam_submissions|default:"0" }}</span>
+      </div>
+      <div class="tracker-kpi" data-kpi-tab="taken">
+        <span class="kpi-label">Students Taken Exam</span>
+        <strong class="kpi-value" id="trk-students-taken">{{ tracker.summary.students_taken|default:"0" }}</strong>
+        <span class="kpi-sub" id="trk-avg-score-sub">Avg Score: {{ tracker.summary.avg_score_pct|default:"0" }}%</span>
+      </div>
+      <div class="tracker-kpi" data-kpi-tab="registered">
+        <span class="kpi-label">Students Registered</span>
+        <strong class="kpi-value" id="trk-students-registered">{{ tracker.summary.students_registered|default:"0" }}</strong>
+        <span class="kpi-sub" id="trk-all-students-sub">All-time total: {{ tracker.summary.total_students_all_time|default:"0" }}</span>
+      </div>
+      <div class="tracker-kpi" data-kpi-tab="logs">
+        <span class="kpi-label">Emails Sent</span>
+        <strong class="kpi-value" id="trk-emails-sent">{{ tracker.summary.emails_sent|default:"0" }}</strong>
+        <span class="kpi-sub" id="trk-emails-failed-sub">Failed: {{ tracker.summary.emails_failed|default:"0" }}</span>
+      </div>
+      <div class="tracker-kpi" data-kpi-tab="registered">
+        <span class="kpi-label">Passwords Set / Verified</span>
+        <strong class="kpi-value" id="trk-passwords-set">{{ tracker.summary.passwords_set|default:"0" }}</strong>
+        <span class="kpi-sub" id="trk-ver-rate-sub">Verification rate: {{ tracker.summary.verification_rate_pct|default:"0" }}%</span>
+      </div>
+      <div class="tracker-kpi" data-kpi-tab="logs">
+        <span class="kpi-label">User Logins</span>
+        <strong class="kpi-value" id="trk-logins">{{ tracker.summary.logins|default:"0" }}</strong>
+        <span class="kpi-sub" id="trk-unique-logins-sub">Unique users: {{ tracker.summary.unique_logins|default:"0" }} ({{ tracker.summary.login_rate_pct|default:"0" }}%)</span>
+      </div>
+      <div class="tracker-kpi" data-kpi-tab="sessions">
+        <span class="kpi-label">Training Sessions</span>
+        <strong class="kpi-value" id="trk-sessions-scheduled">{{ tracker.summary.sessions_scheduled|default:"0" }}</strong>
+        <span class="kpi-sub" id="trk-sessions-sub">Done: {{ tracker.summary.sessions_completed|default:"0" }} | Att: {{ tracker.summary.attendance_rate_pct|default:"0" }}% | FB: {{ tracker.summary.student_feedback_submitted|default:"0" }}</span>
+      </div>
+      <div class="tracker-kpi kpi-alert" data-kpi-tab="followup">
+        <span class="kpi-label">Auth Follow-Up Needed</span>
+        <strong class="kpi-value" id="trk-pending-followup">{{ tracker.auth_summary.total_followup|default:"0" }}</strong>
+        <span class="kpi-sub" id="trk-followup-sub">Unverified: {{ tracker.auth_summary.pending_verification|default:"0" }} | Never Logged In: {{ tracker.auth_summary.never_logged_in|default:"0" }}</span>
+      </div>
+    </div>
+
+    <!-- INTERACTIVE ANALYTICS CHARTS DECK -->
+    <div class="analytics-deck">
+      <div class="tracker-chart-card analytics-main">
+        <div class="tracker-chart-header">
+          <div>
+            <span class="tracker-chart-title">Interactive Telemetry Stream</span>
+            <span class="tracker-chart-sub">Hover any timestamp to inspect activity breakdown</span>
+          </div>
+          <div class="chart-mode-pills" id="chartModePills">
+            <button type="button" class="chart-mode-pill active" data-mode="all">All Metrics</button>
+            <button type="button" class="chart-mode-pill" data-mode="exams">Exams</button>
+            <button type="button" class="chart-mode-pill" data-mode="auth">Auth &amp; Logins</button>
+            <button type="button" class="chart-mode-pill" data-mode="sessions">Sessions</button>
+          </div>
+        </div>
+        <div class="chart-canvas-wrap">
+          <canvas id="dashActivityChart"></canvas>
+        </div>
+        <div class="tracker-chart-bars" id="trackerTrendChart" style="display: none;"></div>
+      </div>
+
+      <div class="tracker-chart-card analytics-funnel">
+        <div class="tracker-chart-header">
+          <div>
+            <span class="tracker-chart-title">Onboarding &amp; Exam Funnel</span>
+            <span class="tracker-chart-sub">Period conversion pipeline</span>
+          </div>
+        </div>
+        <div class="funnel-bars-list" id="dashFunnelBars"></div>
+        <div class="chart-funnel-canvas-wrap">
+          <canvas id="dashFunnelChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tracker Tabs + Search -->
+    <div class="tracker-tab-bar">
+      <div class="tracker-tabs" role="tablist">
+        <button type="button" class="tracker-tab active" data-tab="daily">Date-Wise <span class="tab-count" id="tab-count-daily">0</span></button>
+        <button type="button" class="tracker-tab" data-tab="comparison">1D - 1Y Summary <span class="tab-count" id="tab-count-comparison">0</span></button>
+        <button type="button" class="tracker-tab" data-tab="college">Colleges &amp; Plans <span class="tab-count" id="tab-count-college">0</span></button>
+        <button type="button" class="tracker-tab" data-tab="sessions">Sessions &amp; Attendance <span class="tab-count" id="tab-count-sessions">0</span></button>
+        <button type="button" class="tracker-tab" data-tab="exams">Exams &amp; Scheduled <span class="tab-count" id="tab-count-exams">0</span></button>
+        <button type="button" class="tracker-tab" data-tab="taken">Students Taken <span class="tab-count" id="tab-count-taken">0</span></button>
+        <button type="button" class="tracker-tab" data-tab="registered">Registered &amp; Auth <span class="tab-count" id="tab-count-registered">0</span></button>
+        <button type="button" class="tracker-tab" data-tab="followup">Pending Follow-Up <span class="tab-count" id="tab-count-followup">0</span></button>
+        <button type="button" class="tracker-tab" data-tab="logs">Email / Login Logs <span class="tab-count" id="tab-count-logs">0</span></button>
+      </div>
+      <div class="tracker-table-tools">
+        <span class="tracker-row-count" id="trackerVisibleRowsLabel"></span>
+        <select id="trackerAuthFilter" class="tracker-select" style="display: none;" aria-label="Filter student onboarding status">
+          <option value="all">All Auth Statuses</option>
+          <option value="pending_verification">Pending Verification</option>
+          <option value="never_logged_in">Never Logged In</option>
+          <option value="email_failed">Failed Emails</option>
+          <option value="verified_active">Verified &amp; Logged In</option>
+        </select>
+        <input type="search" id="trackerSearchInput" class="tracker-search" placeholder="Search name, email, USN, or exam...">
+      </div>
+    </div>
+
+    <div class="tracker-table-wrap">
+      <table class="tracker-table" id="trackerTable">
+        <thead id="trackerTableHead"></thead>
+        <tbody id="trackerTableBody"></tbody>
+      </table>
+    </div>
+  </section>
 </section>
+
+<!-- INTERACTIVE ROW DETAIL INSPECTOR DRAWER -->
+<div id="dashDrawerBackdrop" class="dash-drawer-backdrop" aria-hidden="true"></div>
+<aside id="dashDetailDrawer" class="dash-detail-drawer" aria-hidden="true">
+  <div class="dash-drawer-head">
+    <div>
+      <span class="drawer-kicker" id="dashDrawerKicker">Telemetry Record</span>
+      <h3 id="dashDrawerTitle">Record Details</h3>
+    </div>
+    <button type="button" id="dashDrawerClose" class="drawer-close-btn" aria-label="Close inspector">&times;</button>
+  </div>
+  <div class="dash-drawer-body" id="dashDrawerBody"></div>
+  <div class="dash-drawer-foot" id="dashDrawerFoot"></div>
+</aside>
+
+<!-- FUTURISTIC QUICK COMMAND PALETTE (Ctrl+K) -->
+<div id="dashCommandBackdrop" class="cmd-backdrop" aria-hidden="true">
+  <div class="cmd-modal" role="dialog" aria-modal="true" aria-label="Quick navigation command palette">
+    <div class="cmd-input-row">
+      <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+      <input type="text" id="cmdSearchInput" placeholder="Type a command, tracker tab, or page (e.g. Exam Comparison, Pending, Attendance)..." autocomplete="off">
+      <button type="button" id="cmdCloseBtn" class="cmd-esc">ESC</button>
+    </div>
+    <div class="cmd-list" id="cmdResultsList"></div>
+  </div>
+</div>
 {% endblock %}
 
 {% block extra_scripts %}
-<script src="{% static 'js/admin_dashboard.js' %}" defer></script>
+{{ tracker|json_script:"initial-tracker-data" }}
+<script src="{% static 'js/admin_dashboard.js' %}?v=3.0" defer></script>
 {% endblock %}

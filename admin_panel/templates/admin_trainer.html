@@ -2,20 +2,32 @@
 {% extends 'admin_base.html' %}
 {% load static %}
 
-{% block title %}Trainers{% endblock %}
+{% block title %}Trainers & TPO Management{% endblock %}
 
 {% block extra_head %}
-  <link rel="stylesheet" href="{% static 'css/admin_trainer.css' %}">
+  <link rel="stylesheet" href="{% static 'css/admin_trainer.css' %}?v=1.3">
 {% endblock %}
 
 {% block content %}
 <div class="trainer-dashboard-container animate-fade-in" id="trainerPageEl">
   <div style="display: none;">{% csrf_token %}</div>
-  <!-- Header Section -->
+
+  <!-- Header Section with Role Switch (Trainers vs TPOs) -->
   <div class="dashboard-header flex justify-between items-center mb-4">
     <div class="header-title-group">
-      <h1><span class="gradient-text">Trainer Management Hub</span></h1>
-      <p class="subtitle-text">Configure trainer credentials, view instructional skills, and manage user accounts.</p>
+      <h1><span class="gradient-text" id="hubTitle">Trainer Management Hub</span></h1>
+      <p class="subtitle-text" id="hubSubtitle">Configure trainer credentials, inspect password setup status, resend verification emails, and manage accounts.</p>
+    </div>
+
+    <div class="role-switch-group" role="tablist" aria-label="Switch between Trainers and TPOs">
+      <button id="switchTrainersBtn" type="button" class="role-switch-btn active-role" role="tab" aria-selected="true">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 14l9-5-9-5-9 5 9 5z"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 14l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z"/></svg>
+        <span>Trainers</span>
+      </button>
+      <button id="switchTposBtn" type="button" class="role-switch-btn" role="tab" aria-selected="false">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
+        <span>TPOs</span>
+      </button>
     </div>
   </div>
 
@@ -23,7 +35,7 @@
   <div class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
   <!-- Filters & View Toggles Toolbar -->
-  <div class="card toolbar-card flex items-center gap-3" role="toolbar" aria-label="Trainer actions">
+  <div class="card toolbar-card flex items-center gap-3" role="toolbar" aria-label="Account management actions">
     <div class="search-actions-bar flex-1 flex items-center gap-3">
       <div class="search-wrapper flex-1">
         <span class="search-icon">
@@ -33,8 +45,16 @@
                id="trainerSearch"
                placeholder="Search by name, email, domain or skill..."
                class="form-input search-input"
-               aria-label="Search Trainers" />
+               aria-label="Search Accounts" />
       </div>
+
+      <select id="authStatusFilter" class="form-input auth-filter-select" aria-label="Filter by password setup status">
+        <option value="all">All Account Statuses</option>
+        <option value="pending">Pending Password Setup</option>
+        <option value="verified">Password Set (Active)</option>
+        <option value="failed">Email Failed</option>
+      </select>
+
       <button id="refreshBtn" type="button" class="btn btn-neutral flex-center gap-2" title="Refresh list">
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" style="display: inline-block; vertical-align: middle;"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 1121.21 7.89M9 11l3-3 3 3m-3-3v12" /></svg> Refresh
       </button>
@@ -55,32 +75,54 @@
   <div id="trainer-api-urls"
        data-list-url="{% url 'admin_trainer_list' %}"
        data-delete-url="{% url 'admin_trainer_delete' '00000000-0000-0000-0000-000000000000' %}"
-       data-download-url="{% url 'admin_trainer_download_profile' '00000000-0000-0000-0000-000000000000' %}">
+       data-download-url="{% url 'admin_trainer_download_profile' '00000000-0000-0000-0000-000000000000' %}"
+       data-tpo-list-url="{% url 'admin_tpo_list' %}"
+       data-tpo-delete-url="{% url 'admin_tpo_delete' '00000000-0000-0000-0000-000000000000' %}"
+       data-resend-url="{% url 'admin_staff_resend_verification' %}">
   </div>
 
-  <!-- Grid Cards View Container (Default) -->
-  <div id="trainerCardsGrid" class="trainer-cards-grid animate-slide-up">
-    <!-- Populated dynamically via JS -->
-  </div>
+  <!-- Grid Cards View Container (Shared layout populated per selected role) -->
+  <div id="trainerCardsGrid" class="trainer-cards-grid animate-slide-up"></div>
 
-  <!-- List Table View Container (Hidden by default) -->
+  <!-- Trainers List Table View -->
   <div class="card table-card animate-slide-up" id="trainerTableWrapper" style="display: none; animation-delay: 0.05s;">
     <div class="table-scroll-wrapper">
       <table id="trainerTable" class="table">
         <thead>
           <tr>
-            <th style="width: 60px;">#</th>
+            <th style="width: 55px; text-align: center;">#</th>
             <th>Trainer</th>
-            <th>Email</th>
-            <th>Skill Summary</th>
-            <th>Domains & Subdomains</th>
-            <th style="text-align: center; width: 140px;">Profile PDF</th>
-            <th style="text-align: center; width: 120px;">Actions</th>
+            <th>Email &amp; Mobile</th>
+            <th>Skills &amp; Domains</th>
+            <th>Email Status</th>
+            <th>Password Status</th>
+            <th style="text-align: center;">Logins</th>
+            <th style="text-align: center;">Profile PDF</th>
+            <th style="text-align: center;">Actions</th>
           </tr>
         </thead>
-        <tbody>
-          <!-- Populated dynamically via JS -->
-        </tbody>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- TPOs List Table View -->
+  <div class="card table-card animate-slide-up" id="tpoTableWrapper" style="display: none; animation-delay: 0.05s;">
+    <div class="table-scroll-wrapper">
+      <table id="tpoTable" class="table">
+        <thead>
+          <tr>
+            <th style="width: 55px; text-align: center;">#</th>
+            <th>TPO Name</th>
+            <th>Email &amp; Mobile</th>
+            <th>College</th>
+            <th>Email Status</th>
+            <th>Password Status</th>
+            <th style="text-align: center;">Logins / Last Login</th>
+            <th style="text-align: center;">Actions</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
       </table>
     </div>
   </div>
@@ -88,5 +130,5 @@
 {% endblock %}
 
 {% block extra_scripts %}
-<script src="{% static 'js/admin_trainer.js' %}?v=1.1" defer nonce="{{ request.csp_nonce }}"></script>
+<script src="{% static 'js/admin_trainer.js' %}?v=1.2" defer nonce="{{ request.csp_nonce }}"></script>
 {% endblock %}

@@ -19,6 +19,14 @@ class TrainerProfile(models.Model):
         limit_choices_to={'role': 'trainer'},
         primary_key=True
     )
+    college = models.ForeignKey(
+        College,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='trainers',
+        help_text="Assigned college if this trainer/teacher belongs to a specific institution."
+    )
     skill_summary = models.CharField(max_length=100)
     profile_pdf = models.FileField(upload_to='trainer_profiles/pdfs/', blank=True, null=True)
 

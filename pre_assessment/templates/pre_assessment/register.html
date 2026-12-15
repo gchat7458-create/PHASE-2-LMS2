@@ -403,13 +403,51 @@
         };
       }
 
+      function isPhoneHints(hints) {
+        const ua = (hints.user_agent || '').toLowerCase();
+        const isTablet = /ipad/i.test(ua) || (/android/i.test(ua) && !/mobile/i.test(ua) && Math.min(hints.screen_width || 0, hints.screen_height || 0) > 550);
+        if (isTablet) return false;
+        if (/mobi|iphone|ipod/i.test(ua) || (/android/i.test(ua) && /mobile/i.test(ua))) return true;
+        const renderer = (hints.webgl_renderer || '').toLowerCase();
+        const vendor = (hints.webgl_vendor || '').toLowerCase();
+        const isMobileGpu = /adreno|mali|immortalis|xclipse|powervr|vivante/i.test(renderer) || /qualcomm|arm|imagination|mediatek|unisoc/i.test(vendor);
+        if (isMobileGpu) return true;
+        const isMac = /macintosh|mac os x/i.test(ua) || /macintel/i.test(hints.platform || '');
+        if (isMac && (hints.touch_points || 0) > 0) return true;
+        const minDim = Math.min(hints.screen_width || 0, hints.screen_height || 0);
+        return !!(hints.has_touch && minDim > 0 && minDim <= 550);
+      }
+
       document.addEventListener("DOMContentLoaded", () => {
+        const allowMobile = {{ pre_exam.allow_mobile|yesno:"true,false" }};
+        const hints = collectDeviceHints();
         const hintsInput = document.getElementById("deviceHintsInput");
         if (hintsInput) {
-          hintsInput.value = JSON.stringify(collectDeviceHints());
+          hintsInput.value = JSON.stringify(hints);
         }
 
         const regForm = document.getElementById("registerForm");
+        if (!allowMobile && isPhoneHints(hints)) {
+          if (regForm) {
+            regForm.style.display = "none";
+          }
+          const formCard = document.querySelector(".form-card");
+          if (formCard && !document.getElementById("mobileBlockedAlert")) {
+            const blockedBox = document.createElement("div");
+            blockedBox.id = "mobileBlockedAlert";
+            blockedBox.style.cssText = "padding: 28px 20px; text-align: center; background: #fef2f2; border: 1px solid #fecaca; border-radius: 12px; color: #991b1b;";
+            blockedBox.innerHTML = `
+              <i class="fas fa-laptop" style="font-size: 2.2rem; color: #dc2626; margin-bottom: 12px;"></i>
+              <h3 style="margin: 0 0 8px 0; font-size: 1.15rem; font-weight: 800; color: #7f1d1d;">Laptop / Desktop Required</h3>
+              <p style="margin: 0; font-size: 0.92rem; line-height: 1.5; color: #991b1b;">
+                This assessment cannot be taken on a mobile phone. Please open this link on a laptop or desktop computer.
+              </p>
+            `;
+            formCard.prepend(blockedBox);
+          }
+          return;
+        }
+
         if (regForm) {
           regForm.addEventListener("submit", () => {
             if (hintsInput) {

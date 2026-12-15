@@ -5,7 +5,11 @@
 
 {% block extra_head %}
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<<<<<<< Updated upstream
 <link rel="stylesheet" href="{% static 'css/admin_student_performance.css' %}?v=2.0">
+=======
+<link rel="stylesheet" href="{% static 'css/admin_student_performance.css' %}?v=2.4">
+>>>>>>> Stashed changes
 <style>
   .performers-list {
     max-height: 250px;
@@ -130,15 +134,46 @@
       </div>
     </div>
     <div class="filter-group">
-      <label for="testSelect">Scheduled Test</label>
-      <div class="select-wrapper-custom">
-        <i class="fas fa-file-signature icon-left"></i>
-        <select id="testSelect" disabled><option value="">Select Test</option></select>
+      <label>Scheduled Test(s)</label>
+      <div class="multiselect-container disabled" id="testMultiselect">
+        <div class="multiselect-trigger">
+          <i class="fas fa-file-signature icon-left"></i>
+          <span class="multiselect-selected-text">Select Test(s)</span>
+          <i class="fas fa-chevron-down icon-right"></i>
+        </div>
+        <div class="multiselect-dropdown">
+          <div class="multiselect-search-wrapper">
+            <input type="text" placeholder="Search Test..." class="multiselect-search-input">
+          </div>
+          <div class="multiselect-options">
+            <div class="multiselect-empty">Select filters &amp; test type first</div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
-  <div class="filters-action-row">
+  <div class="filters-action-row" style="gap: 10px; flex-wrap: wrap;">
+    <button id="addToCompareBtn" type="button" class="btn-compare-add" disabled>
+      <i class="fas fa-plus-circle"></i> Add Exam(s) to Compare
+    </button>
     <button id="loadBtn" class="btn-primary-glow"><i class="fas fa-sync-alt"></i> Load Results</button>
+  </div>
+
+  <!-- MULTI-EXAM COMPARISON QUEUE BAR -->
+  <div id="compareQueueBar" class="compare-queue-bar" style="display: none;">
+    <div class="compare-queue-left">
+      <span class="compare-queue-label"><i class="fas fa-balance-scale"></i> Exams Selected for Comparison (<span id="compareQueueCount">0</span>):</span>
+      <div id="compareChipsContainer" class="compare-chips-list"></div>
+    </div>
+    <div class="compare-queue-actions">
+      <button type="button" id="runCompareBtn" class="btn-compare-run">
+        <i class="fas fa-chart-bar"></i> Compare Exams
+      </button>
+      <button type="button" id="downloadCompareExcelBtn" class="btn-compare-excel">
+        <i class="fas fa-file-excel"></i> Export Comparison (.xlsx)
+      </button>
+      <button type="button" id="clearCompareBtn" class="btn-compare-clear">Clear</button>
+    </div>
   </div>
 </div>
 
@@ -317,6 +352,8 @@
         <option value="autosubmit">Auto Submitted</option>
         <option value="passed">Passed Students</option>
         <option value="failed">Failed Students</option>
+        <option value="not-taken">Not Taken</option>
+        <option value="not-registered">Not Registered</option>
       </select>
       <i class="fas fa-chevron-down" style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: #888; pointer-events: none;"></i>
     </div>
@@ -334,11 +371,31 @@
 <div class="results-table-card">
   <div class="table-header-custom">
     <h3><i class="fas fa-table"></i> Student Marks & Activity Log</h3>
+    <div class="table-header-actions">
+      <button type="button" id="adminDownloadSelectedBtn" class="btn-admin-selected-download" disabled title="Select one or more students to download Excel report">
+        <i class="fas fa-file-excel"></i>
+        <span>Download Student Report</span>
+        <span class="selected-count-pill" id="adminSelectedStudentCount">0</span>
+      </button>
+      <button type="button" id="adminClearSelectedBtn" class="btn-admin-clear-selected" style="display: none;">
+        <i class="fas fa-times"></i> Clear
+      </button>
+    </div>
   </div>
+  <form id="adminSelectedReportForm" method="post" action="{% url 'admin_perf_selected_students_download' %}" style="display: none;">
+    {% csrf_token %}
+    <input type="hidden" name="students" id="adminSelectedStudentsInput" value="">
+    <input type="hidden" name="college" id="adminSelectedCollegeInput" value="">
+    <input type="hidden" name="type" id="adminSelectedTypeInput" value="">
+    <input type="hidden" name="test" id="adminSelectedTestInput" value="">
+  </form>
   <div class="results-table-wrapper">
     <table class="results-table" id="resultsTable">
       <thead>
         <tr>
+          <th class="col-select">
+            <input type="checkbox" id="adminSelectAllStudentsCb" class="student-select-cb" title="Select all visible students" aria-label="Select all visible students">
+          </th>
           <th>Name</th>
           <th>Test</th>
           <th>Marks</th>
@@ -362,15 +419,126 @@
   </div>
 </div>
 
+<!-- MULTI-EXAM COMPARISON ANALYSIS SECTION -->
+<section id="examComparisonSection" class="comparison-section" style="display: none;">
+  <div class="comparison-header">
+    <div>
+      <h2><i class="fas fa-balance-scale"></i> Multi-Exam Comparison &amp; Student Progress Analysis</h2>
+      <p id="compareSubtitle">Side-by-side comparison across selected exams</p>
+    </div>
+    <button type="button" id="downloadCompareExcelBtnTop" class="btn-compare-excel">
+      <i class="fas fa-file-excel"></i> Export Comparison Excel (.xlsx)
+    </button>
+  </div>
+
+  <!-- Comparison Headline KPIs -->
+  <div class="compare-kpi-grid">
+    <div class="compare-kpi-card">
+      <span>Exams Compared</span>
+      <strong id="cmp-exams-count">0</strong>
+    </div>
+    <div class="compare-kpi-card">
+      <span>Unique Students</span>
+      <strong id="cmp-students-count">0</strong>
+    </div>
+    <div class="compare-kpi-card">
+      <span>Attempted 2+ Exams</span>
+      <strong id="cmp-multi-count">0</strong>
+    </div>
+    <div class="compare-kpi-card">
+      <span>Improved</span>
+      <strong id="cmp-improved-count" style="color: #008037;">0</strong>
+    </div>
+    <div class="compare-kpi-card">
+      <span>Declined</span>
+      <strong id="cmp-declined-count" style="color: #dc2626;">0</strong>
+    </div>
+    <div class="compare-kpi-card">
+      <span>Avg Progression</span>
+      <strong id="cmp-avg-delta">0%</strong>
+    </div>
+  </div>
+
+  <!-- Visual Chart + Per-Exam Summary -->
+  <div class="compare-overview-grid">
+    <div class="compare-card">
+      <h4><i class="fas fa-chart-bar"></i> Exam Average vs Pass Rate (%)</h4>
+      <div style="height: 270px; position: relative;">
+        <canvas id="compareExamsChart"></canvas>
+      </div>
+    </div>
+    <div class="compare-card">
+      <h4><i class="fas fa-list-alt"></i> Exam-by-Exam Summary</h4>
+      <div class="compare-table-wrap">
+        <table class="results-table" id="compareExamSummaryTable">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Exam Title</th>
+              <th>Type</th>
+              <th>Students</th>
+              <th>Passed / Failed</th>
+              <th>Pass Rate</th>
+              <th>Average</th>
+              <th>Highest / Lowest</th>
+            </tr>
+          </thead>
+          <tbody id="compareExamSummaryBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Topic Comparison (when available) -->
+  <div class="compare-card" id="compareTopicCard" style="display: none; margin-top: 18px;">
+    <h4><i class="fas fa-layer-group"></i> Topic / Section Accuracy Across Exams (%)</h4>
+    <div class="compare-table-wrap">
+      <table class="results-table" id="compareTopicTable">
+        <thead id="compareTopicHead"></thead>
+        <tbody id="compareTopicBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Student-by-Student Multi-Exam Matrix -->
+  <div class="compare-card" style="margin-top: 18px;">
+    <div class="compare-matrix-header">
+      <h4><i class="fas fa-users"></i> Student-by-Student Exam Comparison Matrix</h4>
+      <div class="compare-matrix-tools">
+        <input type="search" id="compareSearchInput" placeholder="Search student name, USN, email..." class="compare-input">
+        <select id="compareTrendFilter" class="compare-input">
+          <option value="all">All Students</option>
+          <option value="multi">Took 2+ Exams</option>
+          <option value="Improved">Improved Only</option>
+          <option value="Declined">Declined Only</option>
+          <option value="Stable">Stable Only</option>
+        </select>
+      </div>
+    </div>
+    <div class="compare-table-wrap" style="max-height: 520px; overflow-y: auto;">
+      <table class="results-table" id="compareStudentMatrixTable">
+        <thead id="compareStudentMatrixHead"></thead>
+        <tbody id="compareStudentMatrixBody"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
 <!-- API URLs -->
 <div id="admin-perf-api"
      data-dropdowns-url="{% url 'admin_perf_dropdowns' %}"
      data-tests-url="{% url 'admin_perf_tests' %}"
      data-results-url="{% url 'admin_perf_results' %}"
+     data-compare-url="{% url 'admin_perf_compare' %}"
+     data-compare-download-url="{% url 'admin_perf_compare_download' %}"
      data-result-detail-url="{% url 'admin_perf_result_detail' %}"
      data-result-detail-pdf-url="{% url 'admin_perf_result_detail_pdf' %}"
      data-download-url="{% url 'admin_perf_download' %}"
+<<<<<<< Updated upstream
      data-download-zip-url="{% url 'admin_perf_download_zip' %}"
+=======
+     data-selected-download-url="{% url 'admin_perf_selected_students_download' %}"
+>>>>>>> Stashed changes
      data-semesters-url="{% url 'get_semester_choices' %}"
      data-sections-url="{% url 'get_sections' %}">
 </div>
@@ -393,9 +561,15 @@
       <h2 id="detailDrawerTitle" style="margin: 0; color: #0b2540;">Student Detailed Report</h2>
       <span class="badge" id="detailDrawerType" style="margin-top: 4px; display: inline-block;">EXAM</span>
     </div>
+<<<<<<< Updated upstream
     <div class="drawer-header-actions">
       <button id="detailDownloadPdfBtn" type="button" class="btn-drawer-pdf" disabled title="Download complete Student Detailed Report as PDF">
         <i class="fas fa-file-pdf"></i> Download PDF
+=======
+    <div style="display: flex; align-items: center; gap: 10px;">
+      <button id="drawerDownloadStudentBtn" type="button" class="btn-drawer-download" style="display: none;">
+        <i class="fas fa-file-excel"></i> Download Report
+>>>>>>> Stashed changes
       </button>
       <button id="detailDrawerCloseBtn" type="button" class="drawer-close" aria-label="Close"><i class="fas fa-times"></i></button>
     </div>
@@ -781,5 +955,9 @@
 
 {% block extra_scripts %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+<<<<<<< Updated upstream
 <script src="{% static 'js/admin_student_performance.js' %}?v=2.1"></script>
+=======
+<script src="{% static 'js/admin_student_performance.js' %}?v=20261215-1"></script>
+>>>>>>> Stashed changes
 {% endblock %}

@@ -44,8 +44,15 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   // Global function to open detailed student performance attempt modal
+  let currentModalStudentId = null;
+  const modalDownloadBtn = document.getElementById("modalDownloadStudentReportBtn");
+
   window.openStudentPerfModal = function (studentId) {
     if (!modal) return;
+    currentModalStudentId = studentId || null;
+    if (modalDownloadBtn) {
+      modalDownloadBtn.style.display = currentModalStudentId ? "inline-flex" : "none";
+    }
 
     fetch(`/tpo/performance/student-detail/${studentId}/`)
       .then(res => res.json())
@@ -60,7 +67,13 @@ document.addEventListener("DOMContentLoaded", function () {
           examBody.innerHTML = "";
           if (data.exam_logs && data.exam_logs.length > 0) {
             data.exam_logs.forEach(log => {
-              const statusClass = log.status === "Passed" ? "status-badge excellent" : "status-badge poor";
+              const isNotTaken = log.taken === false || log.status === "Not Taken" || log.status === "Not Registered";
+              const statusClass = log.status === "Passed"
+                ? "status-badge excellent"
+                : (isNotTaken ? "status-badge average" : "status-badge poor");
+              const actionHtml = (!isNotTaken && log.result_id)
+                ? `<button class="action-btn-view detailed-report-btn" data-type="exam" data-id="${log.result_id}" style="padding: 4px 8px; font-size: 0.85em; background-color: #28556f; color: #fff; border: none; border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;"><i class="fas fa-file-alt"></i> Detailed Report</button>`
+                : `<span style="color:#64748b;font-weight:600;font-size:0.85em;">—</span>`;
               const row = `
                 <tr>
                   <td><strong>${log.title}</strong></td>
@@ -68,9 +81,7 @@ document.addEventListener("DOMContentLoaded", function () {
                   <td><span class="score-pill exam-score">${log.pct}</span></td>
                   <td>${log.date}</td>
                   <td><span class="${statusClass}">${log.status}</span></td>
-                  <td>
-                    <button class="action-btn-view detailed-report-btn" data-type="exam" data-id="${log.result_id}" style="padding: 4px 8px; font-size: 0.85em; background-color: #28556f; color: #fff; border: none; border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;"><i class="fas fa-file-alt"></i> Detailed Report</button>
-                  </td>
+                  <td>${actionHtml}</td>
                 </tr>`;
               examBody.insertAdjacentHTML("beforeend", row);
             });
@@ -85,7 +96,13 @@ document.addEventListener("DOMContentLoaded", function () {
           practiceBody.innerHTML = "";
           if (data.practice_logs && data.practice_logs.length > 0) {
             data.practice_logs.forEach(log => {
-              const statusClass = log.status === "Passed" ? "status-badge excellent" : "status-badge poor";
+              const isNotTaken = log.taken === false || log.status === "Not Taken" || log.status === "Not Registered";
+              const statusClass = log.status === "Passed"
+                ? "status-badge excellent"
+                : (isNotTaken ? "status-badge average" : "status-badge poor");
+              const actionHtml = (!isNotTaken && log.result_id)
+                ? `<button class="action-btn-view detailed-report-btn" data-type="practice" data-id="${log.result_id}" style="padding: 4px 8px; font-size: 0.85em; background-color: #28556f; color: #fff; border: none; border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;"><i class="fas fa-file-alt"></i> Detailed Report</button>`
+                : `<span style="color:#64748b;font-weight:600;font-size:0.85em;">—</span>`;
               const row = `
                 <tr>
                   <td><strong>${log.title}</strong></td>
@@ -93,9 +110,7 @@ document.addEventListener("DOMContentLoaded", function () {
                   <td><span class="score-pill practice-score">${log.pct}</span></td>
                   <td>${log.date}</td>
                   <td><span class="${statusClass}">${log.status}</span></td>
-                  <td>
-                    <button class="action-btn-view detailed-report-btn" data-type="practice" data-id="${log.result_id}" style="padding: 4px 8px; font-size: 0.85em; background-color: #28556f; color: #fff; border: none; border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;"><i class="fas fa-file-alt"></i> Detailed Report</button>
-                  </td>
+                  <td>${actionHtml}</td>
                 </tr>`;
               practiceBody.insertAdjacentHTML("beforeend", row);
             });
@@ -486,4 +501,237 @@ document.addEventListener("DOMContentLoaded", function () {
       }
     });
   }
+
+  // 4. Multi-Select Filter Dropdowns & Export Excel href synchronization
+  const filterForm = document.getElementById("perfFilterForm");
+  const exportLink = document.getElementById("tpoExportExcelLink");
+  const multiselects = Array.from(document.querySelectorAll(".tpo-multiselect"));
+
+  const syncExportHref = () => {
+    if (!filterForm || !exportLink) return;
+    const base = exportLink.dataset.baseUrl || exportLink.getAttribute("href").split("?")[0];
+    const fd = new FormData(filterForm);
+    const params = new URLSearchParams();
+    for (const [k, v] of fd.entries()) {
+      if (v) params.append(k, String(v));
+    }
+    const qs = params.toString();
+    exportLink.href = qs ? `${base}?${qs}` : base;
+  };
+
+  function updateMultiselectState(ms) {
+    const triggerText = ms.querySelector(".tpo-ms-text");
+    const defaultLabel = ms.dataset.defaultLabel || "All";
+    const pluralLabel = ms.dataset.pluralLabel || "Selected";
+    const allCb = ms.querySelector(".tpo-ms-all-cb");
+    const optionCbs = Array.from(ms.querySelectorAll(".tpo-ms-option input[type='checkbox']"));
+    const checkedCbs = optionCbs.filter(cb => cb.checked);
+
+    if (triggerText) {
+      if (checkedCbs.length === 0) {
+        triggerText.textContent = defaultLabel;
+      } else if (checkedCbs.length === 1) {
+        const labelSpan = checkedCbs[0].closest(".tpo-ms-option")?.querySelector("span");
+        triggerText.textContent = labelSpan ? labelSpan.textContent.trim() : `1 Selected`;
+      } else {
+        triggerText.textContent = `${checkedCbs.length} ${pluralLabel}`;
+      }
+    }
+
+    if (allCb) {
+      allCb.disabled = optionCbs.length === 0;
+      allCb.checked = optionCbs.length > 0 && checkedCbs.length === optionCbs.length;
+      allCb.indeterminate = checkedCbs.length > 0 && checkedCbs.length < optionCbs.length;
+    }
+  }
+
+  multiselects.forEach(ms => {
+    const trigger = ms.querySelector(".tpo-ms-trigger");
+    const allCb = ms.querySelector(".tpo-ms-all-cb");
+    const searchBox = ms.querySelector(".tpo-ms-search");
+    const optionLabels = Array.from(ms.querySelectorAll(".tpo-ms-option"));
+
+    if (trigger) {
+      trigger.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const willOpen = !ms.classList.contains("open");
+        multiselects.forEach(other => {
+          other.classList.remove("open");
+          other.querySelector(".tpo-ms-trigger")?.setAttribute("aria-expanded", "false");
+        });
+        if (willOpen) {
+          ms.classList.add("open");
+          trigger.setAttribute("aria-expanded", "true");
+          if (searchBox) searchBox.focus();
+        }
+      });
+    }
+
+    ms.addEventListener("click", (e) => e.stopPropagation());
+
+    if (allCb) {
+      allCb.addEventListener("change", () => {
+        const checked = allCb.checked;
+        optionLabels.forEach(lbl => {
+          if (lbl.style.display !== "none") {
+            const cb = lbl.querySelector("input[type='checkbox']");
+            if (cb) cb.checked = checked;
+          }
+        });
+        updateMultiselectState(ms);
+        syncExportHref();
+      });
+    }
+
+    optionLabels.forEach(lbl => {
+      const cb = lbl.querySelector("input[type='checkbox']");
+      if (cb) {
+        cb.addEventListener("change", () => {
+          updateMultiselectState(ms);
+          syncExportHref();
+        });
+      }
+    });
+
+    if (searchBox) {
+      searchBox.addEventListener("input", () => {
+        const term = searchBox.value.toLowerCase().trim();
+        optionLabels.forEach(lbl => {
+          const txt = lbl.textContent.toLowerCase();
+          lbl.style.display = txt.includes(term) ? "" : "none";
+        });
+      });
+    }
+
+    updateMultiselectState(ms);
+  });
+
+  document.addEventListener("click", () => {
+    multiselects.forEach(ms => {
+      ms.classList.remove("open");
+      ms.querySelector(".tpo-ms-trigger")?.setAttribute("aria-expanded", "false");
+    });
+  });
+
+  if (filterForm) {
+    filterForm.querySelectorAll("select").forEach(sel => sel.addEventListener("change", syncExportHref));
+  }
+  syncExportHref();
+
+  // 5. Directory Student Row Selection & Report Download
+  const selectAllCb = document.getElementById("selectAllStudentsCb");
+  const downloadSelectedBtn = document.getElementById("tpoDownloadSelectedBtn");
+  const clearSelectionBtn = document.getElementById("tpoClearSelectionBtn");
+  const selectedCountEl = document.getElementById("selectedStudentCount");
+  const selectedReportForm = document.getElementById("tpoSelectedReportForm");
+  const selectedStudentsInput = document.getElementById("tpoSelectedStudentsInput");
+
+  function getRowCheckboxes() {
+    return tableBody ? Array.from(tableBody.querySelectorAll(".row-student-cb")) : [];
+  }
+
+  function getVisibleRowCheckboxes() {
+    return getRowCheckboxes().filter(cb => {
+      const tr = cb.closest("tr");
+      return tr && tr.style.display !== "none";
+    });
+  }
+
+  function syncSelectionUI() {
+    const allCbs = getRowCheckboxes();
+    const checkedAll = allCbs.filter(cb => cb.checked);
+    allCbs.forEach(cb => {
+      const tr = cb.closest("tr");
+      if (tr) tr.classList.toggle("row-selected", cb.checked);
+    });
+
+    const visibleCbs = getVisibleRowCheckboxes();
+    const visibleChecked = visibleCbs.filter(cb => cb.checked);
+    if (selectAllCb) {
+      selectAllCb.disabled = visibleCbs.length === 0;
+      selectAllCb.checked = visibleCbs.length > 0 && visibleChecked.length === visibleCbs.length;
+      selectAllCb.indeterminate = visibleChecked.length > 0 && visibleChecked.length < visibleCbs.length;
+    }
+
+    if (selectedCountEl) {
+      selectedCountEl.textContent = String(checkedAll.length);
+    }
+    if (downloadSelectedBtn) {
+      downloadSelectedBtn.disabled = checkedAll.length === 0;
+    }
+    if (clearSelectionBtn) {
+      clearSelectionBtn.style.display = checkedAll.length > 0 ? "inline-flex" : "none";
+    }
+  }
+
+  function triggerSelectedStudentsDownload(studentIds) {
+    if (!selectedReportForm || !selectedStudentsInput || !studentIds.length) return;
+    selectedStudentsInput.value = studentIds.join(",");
+    const filterContainer = document.getElementById("tpoSelectedFilterParams");
+    if (filterContainer && filterForm) {
+      filterContainer.innerHTML = "";
+      const fd = new FormData(filterForm);
+      for (const [k, v] of fd.entries()) {
+        if (["exam", "practice", "date_filter"].includes(k) && v) {
+          const inp = document.createElement("input");
+          inp.type = "hidden";
+          inp.name = k;
+          inp.value = String(v);
+          filterContainer.appendChild(inp);
+        }
+      }
+    }
+    selectedReportForm.submit();
+  }
+
+  if (tableBody) {
+    tableBody.addEventListener("change", (e) => {
+      if (e.target.classList.contains("row-student-cb")) {
+        syncSelectionUI();
+      }
+    });
+  }
+
+  if (selectAllCb) {
+    selectAllCb.addEventListener("change", () => {
+      const targetChecked = selectAllCb.checked;
+      getVisibleRowCheckboxes().forEach(cb => {
+        cb.checked = targetChecked;
+      });
+      syncSelectionUI();
+    });
+  }
+
+  if (clearSelectionBtn) {
+    clearSelectionBtn.addEventListener("click", () => {
+      getRowCheckboxes().forEach(cb => {
+        cb.checked = false;
+      });
+      syncSelectionUI();
+    });
+  }
+
+  if (downloadSelectedBtn) {
+    downloadSelectedBtn.addEventListener("click", () => {
+      const selectedIds = getRowCheckboxes()
+        .filter(cb => cb.checked)
+        .map(cb => cb.value)
+        .filter(Boolean);
+      triggerSelectedStudentsDownload(selectedIds);
+    });
+  }
+
+  if (modalDownloadBtn) {
+    modalDownloadBtn.addEventListener("click", () => {
+      if (currentModalStudentId) {
+        triggerSelectedStudentsDownload([currentModalStudentId]);
+      }
+    });
+  }
+
+  if (searchInput) {
+    searchInput.addEventListener("keyup", syncSelectionUI);
+  }
+
+  syncSelectionUI();
 });

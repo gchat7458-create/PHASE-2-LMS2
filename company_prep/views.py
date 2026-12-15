@@ -1,4 +1,5 @@
 from django.shortcuts import render, redirect, get_object_or_404
+from django.urls import reverse
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.http import JsonResponse, HttpResponse
 from django.db.models import Avg, Q, Count
@@ -9,6 +10,7 @@ from student.models import StudentProfile
 from .models import Company, CompanyQuestionPaper, CompanyAptitudeQuestion, CompanyTechnicalQuestion, StudentCompanyProgress, StudentPrepAttempt, AIInterviewAttempt
 from .seeding import seed_company_prep
 from college.models import College, Course, Section
+from college.permissions import feature_required
 
 # Roles
 def is_student(user):
@@ -23,8 +25,7 @@ def ensure_seeded():
 
 @login_required
 @user_passes_test(is_student)
-@login_required
-@user_passes_test(is_student)
+@feature_required('enable_company_prep')
 def company_list(request):
     if request.GET.get('reseed') == 'true':
         Company.objects.all().delete()
@@ -159,8 +160,34 @@ def company_list(request):
         'base_template': 'admin_base.html' if request.user.role == 'admin' else 'student_base.html'
     })
 
+def _is_company_eligible_for_student(company_obj, student, is_admin_user=False):
+    if is_admin_user:
+        return True
+    if not company_obj.is_published:
+        return False
+    if company_obj.college and (not student or company_obj.college != student.college):
+        return False
+    if company_obj.course and (not student or company_obj.course != student.course):
+        return False
+    if company_obj.semester and (not student or company_obj.semester != student.semester):
+        return False
+    if company_obj.section and (not student or company_obj.section != student.section):
+        return False
+    return True
+
+
+def _get_schedule_status(company_obj, now=None):
+    now = now or timezone.now()
+    if company_obj.start_datetime and now < company_obj.start_datetime:
+        return "future"
+    if company_obj.end_datetime and now > company_obj.end_datetime:
+        return "expired"
+    return "active"
+
+
 @login_required
 @user_passes_test(is_student)
+@feature_required('enable_company_prep', 'Company Placement Prep')
 def company_dashboard(request, company_id):
     ensure_seeded()
     student = StudentProfile.objects.filter(user=request.user, is_current=True).first()
@@ -170,71 +197,29 @@ def company_dashboard(request, company_id):
         return render(request, 'no_profile.html')
 
     company = get_object_or_404(Company, id=company_id)
-    
-    # Schedule check
+    is_admin_user = (request.user.role == 'admin')
     now = timezone.now()
-    schedule_status = "active"
-    if company.start_datetime and now < company.start_datetime:
-        schedule_status = "future"
-    elif company.end_datetime and now > company.end_datetime:
-        schedule_status = "expired"
 
-    # Enforce target audience bounds & publish status
-    is_eligible = True
-    if not request.user.role == 'admin':
-        # Check eligibility for this specific paper
-        specific_eligible = True
-        if not company.is_published:
-            specific_eligible = False
-        if company.college and (not student or company.college != student.college):
-            specific_eligible = False
-        if company.course and (not student or company.course != student.course):
-            specific_eligible = False
-        if company.semester and (not student or company.semester != student.semester):
-            specific_eligible = False
-        if company.section and (not student or company.section != student.section):
-            specific_eligible = False
+    all_papers = list(Company.objects.filter(name=company.name).order_by('-year', 'job_role'))
+    visible_papers = [p for p in all_papers if _is_company_eligible_for_student(p, student, is_admin_user)]
 
-        # If not eligible for this specific paper, check if eligible for any other paper of the same company
-        if not specific_eligible:
-            other_papers_for_name = Company.objects.filter(name=company.name)
-            any_eligible = False
-            for p in other_papers_for_name:
-                p_eligible = True
-                if not p.is_published:
-                    p_eligible = False
-                if p.college and (not student or p.college != student.college):
-                    p_eligible = False
-                if p.course and (not student or p.course != student.course):
-                    p_eligible = False
-                if p.semester and (not student or p.semester != student.semester):
-                    p_eligible = False
-                if p.section and (not student or p.section != student.section):
-                    p_eligible = False
-                
-                if p_eligible:
-                    any_eligible = True
-                    break
-            
-            if not any_eligible:
-                is_eligible = False
-            else:
-                # Override to let them take historical papers for practice
-                schedule_status = "active"
-            
-    if not is_eligible:
+    if not visible_papers:
         return redirect('company_prep:company_list')
-        
+
+    if not _is_company_eligible_for_student(company, student, is_admin_user):
+        company = visible_papers[0]
+
+    schedule_status = _get_schedule_status(company, now)
+    is_eligible = True
+
     # Calculate resume matching and missing skills
     resume_score, missing_skills = calculate_mock_resume_match(student, company)
 
-    # Get student progress
-    progress, created = StudentCompanyProgress.objects.get_or_create(
+    # Get student progress for primary selected paper
+    progress, _ = StudentCompanyProgress.objects.get_or_create(
         student=student,
         company=company,
-        defaults={
-            'resume_match': resume_score,
-        }
+        defaults={'resume_match': resume_score},
     )
     if progress.resume_match != resume_score:
         progress.resume_match = resume_score
@@ -242,15 +227,12 @@ def company_dashboard(request, company_id):
 
     branch = map_student_course_to_branch(student)
 
-    # Get historical attempts
     aptitude_attempts = StudentPrepAttempt.objects.filter(student=student, company=company, round_type='Aptitude').order_by('-created_at')
     technical_attempts = StudentPrepAttempt.objects.filter(student=student, company=company, round_type='Technical').order_by('-created_at')
-
     last_aptitude = aptitude_attempts.first()
     last_technical = technical_attempts.first()
     last_interview = None
 
-    # Set score progress
     if last_aptitude:
         progress.aptitude_score = last_aptitude.score
     if last_technical:
@@ -258,29 +240,24 @@ def company_dashboard(request, company_id):
     progress.mock_interview_score = 0
     progress.communication_score = 0
 
-    # Determine enabled rounds
     has_aptitude = company.round1_active
     has_technical = company.round2_active
-
     aptitude_attempts_count = aptitude_attempts.count()
     technical_attempts_count = technical_attempts.count()
 
-    # Calculate overall progress and readiness
     overall = 0
     if has_aptitude and last_aptitude:
         overall += 100 if not has_technical else 50
     if has_technical and last_technical:
         overall += 100 if not has_aptitude else 50
-    
+
     scores_to_avg = []
     if has_aptitude and progress.aptitude_score > 0:
         scores_to_avg.append(progress.aptitude_score)
     if has_technical and progress.technical_score > 0:
         scores_to_avg.append(progress.technical_score)
-    
-    progress.overall_progress = min(overall, 100)
 
-    # Placement Readiness: Average of active scores
+    progress.overall_progress = min(overall, 100)
     if scores_to_avg:
         progress.placement_readiness = int(sum(scores_to_avg) / len(scores_to_avg))
     elif has_aptitude and last_aptitude:
@@ -291,19 +268,125 @@ def company_dashboard(request, company_id):
         progress.placement_readiness = 0
     progress.save()
 
-    # Get custom learning path
+    # Build role/paper cards matching the Placement Dashboard layout
+    themes = [
+        {
+            'accent': '#008037',
+            'icon_bg': '#dcfce7',
+            'box_bg': '#f0fdf4',
+            'box_border': '#dcfce7',
+            'icon': 'briefcase',
+        },
+        {
+            'accent': '#0284c7',
+            'icon_bg': '#e0f2fe',
+            'box_bg': '#f0f9ff',
+            'box_border': '#e0f2fe',
+            'icon': 'code',
+        },
+        {
+            'accent': '#7c3aed',
+            'icon_bg': '#f3e8ff',
+            'box_bg': '#faf5ff',
+            'box_border': '#f3e8ff',
+            'icon': 'file-code',
+        },
+    ]
+
+    role_cards = []
+    for idx, paper in enumerate(visible_papers):
+        theme = themes[idx % len(themes)]
+        p_status = _get_schedule_status(paper, now)
+
+        r1_count = StudentPrepAttempt.objects.filter(student=student, company=paper, round_type='Aptitude').count()
+        r2_count = StudentPrepAttempt.objects.filter(student=student, company=paper, round_type='Technical').count()
+        max_att = paper.max_attempts or 1
+
+        r1_available = paper.round1_active and (r1_count < max_att)
+        r2_available = paper.round2_active and (r2_count < max_att) and (not paper.round1_active or r1_count > 0)
+
+        duration_mins = 0
+        q_parts = []
+        if paper.round1_active:
+            duration_mins += int(paper.round1_duration or 0)
+            q_parts.append(f"{paper.round1_questions} Aptitude")
+        if paper.round2_active:
+            duration_mins += int(paper.round2_duration or 0)
+            r2_label = "Coding" if paper.round2_technical_format == 'Coding' else "Technical"
+            q_parts.append(f"{paper.round2_questions} {r2_label}")
+        if duration_mins <= 0:
+            duration_mins = int(paper.test_duration_minutes or 30)
+
+        if len(q_parts) == 1 and paper.round1_active and not paper.round2_active:
+            questions_summary = f"{paper.round1_questions} Questions"
+        elif q_parts:
+            questions_summary = " + ".join(q_parts)
+        else:
+            questions_summary = "Assessment Ready"
+
+        role_title = (paper.job_role or "").strip() or f"{paper.name} Assessment"
+        raw_pkg = (paper.package or "").strip()
+        if raw_pkg and raw_pkg.upper() != "N/A" and not raw_pkg.startswith("₹"):
+            package_display = f"₹ {raw_pkg}"
+        else:
+            package_display = raw_pkg or "N/A"
+
+        location_display = (paper.place or "").strip()
+        if not location_display or location_display.upper() == "N/A":
+            location_display = "Pan India"
+
+        start_url = None
+        cta_label = f"Start {role_title} Assessment"
+        status_badge = "Ready"
+        status_tone = "ready"
+
+        if p_status == "future":
+            status_badge = "Scheduled"
+            status_tone = "warn"
+            cta_label = "Scheduled (Not Started)"
+        elif p_status == "expired":
+            status_badge = "Expired"
+            status_tone = "danger"
+            cta_label = "Assessment Expired"
+        elif not paper.round1_active and not paper.round2_active:
+            status_badge = "Inactive"
+            status_tone = "muted"
+            cta_label = "No Active Rounds"
+        elif paper.round1_active and r1_count == 0 and r1_available:
+            start_url = reverse('company_prep:aptitude_test', kwargs={'company_id': paper.id, 'difficulty': 'Medium'})
+        elif r2_available:
+            start_url = reverse('company_prep:technical_test', kwargs={'company_id': paper.id})
+            if paper.round1_active:
+                cta_label = f"Start {role_title} Round 2"
+        elif r1_available:
+            start_url = reverse('company_prep:aptitude_test', kwargs={'company_id': paper.id, 'difficulty': 'Medium'})
+        else:
+            status_badge = "Completed"
+            status_tone = "done"
+            cta_label = "Attempts Completed"
+
+        role_cards.append({
+            'paper': paper,
+            'role_title': role_title,
+            'package_display': package_display,
+            'location_display': location_display,
+            'paper_title': f"{paper.name} Placement Paper {paper.year}" if paper.year else f"{paper.name} Placement Paper",
+            'duration_mins': duration_mins,
+            'questions_summary': questions_summary,
+            'status_badge': status_badge,
+            'status_tone': status_tone,
+            'start_url': start_url,
+            'cta_label': cta_label,
+            'theme': theme,
+            'has_previous_papers': bool(paper.previous_papers),
+        })
+
     learning_path = get_learning_path(company.name)
-
-    # Expected interview date representation
-    if company.expected_interview_date:
-        days_left = max((company.expected_interview_date - timezone.localdate()).days, 0)
-    else:
-        days_left = 30
-
-    other_papers = Company.objects.filter(name=company.name).order_by('-year')
+    days_left = max((company.expected_interview_date - timezone.localdate()).days, 0) if company.expected_interview_date else 30
 
     return render(request, 'company_dashboard.html', {
         'company': company,
+        'student': student,
         'progress': progress,
         'branch': branch,
         'missing_skills': missing_skills,
@@ -312,7 +395,8 @@ def company_dashboard(request, company_id):
         'last_aptitude': last_aptitude,
         'last_technical': last_technical,
         'last_interview': last_interview,
-        'other_papers': other_papers,
+        'other_papers': visible_papers,
+        'role_cards': role_cards,
         'has_aptitude': has_aptitude,
         'has_technical': has_technical,
         'schedule_status': schedule_status,
@@ -325,6 +409,7 @@ def company_dashboard(request, company_id):
 
 @login_required
 @user_passes_test(is_student)
+@feature_required('enable_company_prep', 'Company Placement Prep')
 def aptitude_test(request, company_id, difficulty):
     ensure_seeded()
     student = StudentProfile.objects.filter(user=request.user, is_current=True).first()
@@ -411,6 +496,7 @@ def aptitude_test(request, company_id, difficulty):
 
 @login_required
 @user_passes_test(is_student)
+@feature_required('enable_company_prep', 'Company Placement Prep')
 def technical_test(request, company_id):
     ensure_seeded()
     student = StudentProfile.objects.filter(user=request.user, is_current=True).first()
@@ -420,6 +506,18 @@ def technical_test(request, company_id):
         return render(request, 'no_profile.html')
 
     company = get_object_or_404(Company, id=company_id)
+
+    if getattr(company, 'technical_round_format', '') == 'Compiler' and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        from college.models import CollegeFeatureAccess
+        col = get_user_college(request.user)
+        if col:
+            feats = CollegeFeatureAccess.get_for_college(col)
+            if not getattr(feats, 'enable_compiler', True):
+                return render(request, 'college/feature_disabled.html', {
+                    'feature_label': 'Online Code Compiler',
+                    'reason': 'The Online Code Compiler sandbox is not included in your institution plan. Please contact your administrator.'
+                }, status=403)
     
     # Enforce schedule eligibility check
     now = timezone.now()
@@ -503,6 +601,7 @@ def technical_test(request, company_id):
 
 @login_required
 @user_passes_test(is_student)
+@feature_required('enable_company_prep', 'Company Placement Prep')
 def ai_interview(request, company_id):
     ensure_seeded()
     student = StudentProfile.objects.filter(user=request.user, is_current=True).first()
@@ -588,12 +687,18 @@ def tpo_dashboard(request):
     ensure_seeded()
     companies = Company.objects.all().order_by('name')
     
+    user_col = None
+    if request.user.role in ('tpo', 'college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+
     companies_data = []
     for c in companies:
-        # Count students preparing
-        student_count = StudentCompanyProgress.objects.filter(company=c, overall_progress__gt=0).count()
-        # Avg Placement readiness score
-        avg_readiness = StudentCompanyProgress.objects.filter(company=c, overall_progress__gt=0).aggregate(Avg('placement_readiness'))['placement_readiness__avg'] or 0
+        prog_filter = {'company': c, 'overall_progress__gt': 0}
+        if user_col:
+            prog_filter['student__college'] = user_col
+        student_count = StudentCompanyProgress.objects.filter(**prog_filter).count()
+        avg_readiness = StudentCompanyProgress.objects.filter(**prog_filter).aggregate(Avg('placement_readiness'))['placement_readiness__avg'] or 0
         
         companies_data.append({
             'company': c,
@@ -612,8 +717,15 @@ def tpo_company_detail(request, company_id):
     ensure_seeded()
     company = get_object_or_404(Company, id=company_id)
     
-    # Get all student progress entries for this company
-    progress_entries = StudentCompanyProgress.objects.filter(company=company).select_related('student', 'student__user', 'student__course')
+    user_col = None
+    if request.user.role in ('tpo', 'college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+
+    progress_entries = StudentCompanyProgress.objects.filter(company=company)
+    if user_col:
+        progress_entries = progress_entries.filter(student__college=user_col)
+    progress_entries = progress_entries.select_related('student', 'student__user', 'student__course')
     
     candidates = []
     recommended = []
@@ -881,8 +993,17 @@ def admin_placement(request):
     technical_count = CompanyTechnicalQuestion.objects.count()
     total_papers = all_companies.count()
     
-    colleges = College.objects.filter(is_active=True).order_by('name')
-    courses = Course.objects.all().order_by('name')
+    user_col = None
+    if request.user.role in ('tpo', 'college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_col = get_user_college(request.user)
+
+    if user_col:
+        colleges = College.objects.filter(pk=user_col.pk)
+        courses = Course.objects.filter(college_courses__college=user_col).order_by('name')
+    else:
+        colleges = College.objects.filter(is_active=True).order_by('name')
+        courses = Course.objects.all().order_by('name')
     sections = Section.objects.all().order_by('name')
 
     return render(request, 'admin_placement.html', {
@@ -2205,6 +2326,11 @@ def api_schedule_assessment(request, company_id):
         data = json.loads(request.body)
         
         college_id = data.get('college')
+        if request.user.role in ('tpo', 'college_admin', 'faculty'):
+            from college.permissions import get_user_college
+            user_col = get_user_college(request.user)
+            if user_col:
+                college_id = str(user_col.id)
         course_id = data.get('course')
         semester = data.get('semester')
         section_name = data.get('section')

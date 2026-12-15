@@ -114,6 +114,7 @@
             {% endif %}
           </td>
           <td>{{ s.user.email }}</td>
+<<<<<<< Updated upstream
           <td>
             <span class="badge badge-course">{{ s.course.name }}</span>
             <span class="badge badge-section">Sec {{ s.section.name }}</span>
@@ -152,6 +153,13 @@
           </td>
 
           <!-- Actions -->
+=======
+          <td><span class="badge badge-course">{{ s.course.name|default:"None" }}</span></td>
+          <td>{{ s.year }}</td>
+          <td>{{ s.semester }}</td>
+          <td><span class="badge badge-section">{{ s.section.name|default:"None" }}</span></td>
+          <td><strong>{{ s.batch_year }}</strong></td>
+>>>>>>> Stashed changes
           <td>
             <div class="actions-flex">
               <!-- Copy Direct Verification Link Button -->

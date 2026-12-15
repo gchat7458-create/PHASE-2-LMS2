@@ -4,10 +4,15 @@ from django.contrib.auth.decorators import login_required, user_passes_test
 from django.http import JsonResponse, HttpResponse
 from django.views.decorators.http import require_POST, require_http_methods, require_GET
 from django.views.decorators.csrf import csrf_exempt
+<<<<<<< Updated upstream
 from django.views.decorators.cache import never_cache
 from .models import Exam, ExamQuestion, ScheduledExam, ExamResult
+=======
+from django.db.models import Q
+from .models import Exam, ExamQuestion, ScheduledExam, ExamResult, AIQuestionBank
+>>>>>>> Stashed changes
 from .forms import ExamForm, ExamQuestionForm, ScheduleExamForm
-from .device_detector import parse_device_info
+from .device_detector import parse_device_info, is_mobile_phone_request
 import json
 import random
 from datetime import timedelta
@@ -517,7 +522,7 @@ def _iter_csv_upload_rows(upload):
 
 
 def is_admin(user):
-    return user.is_authenticated and user.role == 'admin'
+    return user.is_authenticated and user.role in ('admin', 'college_admin', 'faculty')
 
 def is_trainer(user):
     return user.is_authenticated and user.role == 'trainer'
@@ -526,7 +531,7 @@ def is_tpo(user):
     return user.is_authenticated and user.role == 'tpo'
 
 def is_admin_trainer_tpo(user):
-    return user.is_authenticated and user.role in ['admin', 'trainer', 'tpo']
+    return user.is_authenticated and user.role in ['admin', 'college_admin', 'trainer', 'tpo', 'faculty']
 
 def parse_json_fields(data, keys=('options', 'test_cases', 'expected_keywords')):
     """Convert specific keys from JSON-string to list."""
@@ -538,19 +543,60 @@ def parse_json_fields(data, keys=('options', 'test_cases', 'expected_keywords'))
                 pass
     return data
 
+def _can_access_exam(user, exam):
+    if not user.is_authenticated:
+        return False
+    if user.role not in ('college_admin', 'faculty'):
+        return True
+    from college.permissions import get_user_college
+    college = get_user_college(user)
+    if not college:
+        return False
+    if exam.created_by == user:
+        return True
+    creator_col = get_user_college(exam.created_by) if exam.created_by else None
+    if creator_col and creator_col == college:
+        return True
+    if exam.schedules.filter(college=college).exists():
+        return True
+    return False
+
+def _can_access_schedule(user, schedule):
+    if not user.is_authenticated:
+        return False
+    if user.role not in ('college_admin', 'faculty'):
+        return True
+    from college.permissions import get_user_college
+    college = get_user_college(user)
+    if not college:
+        return False
+    return schedule.college == college
+
 @login_required
 @user_passes_test(is_admin)
 def admin_dropdown_data(request):
     from trainer.models import TrainerProfile
     from tpo.models import TpoProfile
+    from college.permissions import get_user_college
     
-    # Use values() to reduce payload
+    user_college = get_user_college(request.user) if request.user.is_authenticated and request.user.role in ('college_admin', 'faculty') else None
+    
+    if user_college:
+        colleges = [{'id': str(user_college.id), 'name': user_college.name}]
+        mapped_courses = Course.objects.filter(college_courses__college=user_college).values('id', 'name')
+        courses = list(mapped_courses) if mapped_courses.exists() else list(Course.objects.values('id', 'name'))
+        trainers_qs = TrainerProfile.objects.filter(Q(college=user_college) | Q(college__isnull=True))
+        tpos_qs = TpoProfile.objects.filter(college=user_college)
+    else:
+        colleges = list(College.objects.filter(is_active=True).values('id', 'name'))
+        courses = list(Course.objects.values('id', 'name'))
+        trainers_qs = TrainerProfile.objects.all()
+        tpos_qs = TpoProfile.objects.all()
+
     domains = list(Domain.objects.values('id', 'domain_name'))
-    colleges = list(College.objects.filter(is_active=True).values('id', 'name'))
-    courses = list(Course.objects.values('id', 'name'))
     sections = list(Section.objects.values('name'))
     trainers = list(
-        TrainerProfile.objects
+        trainers_qs
         .select_related('user')
         .values('user_id', 'user__first_name', 'user__last_name')
     )
@@ -560,7 +606,7 @@ def admin_dropdown_data(request):
         trainer['display_name'] = (f"{first} {last}".strip() or first or f"Trainer {trainer['user_id']}")
 
     tpos = list(
-        TpoProfile.objects
+        tpos_qs
         .select_related('user')
         .values('user_id', 'user__first_name', 'user__last_name')
     )
@@ -587,12 +633,15 @@ def add_exam(request):
         data = json.loads(request.body)
         form = ExamForm(data)
         if form.is_valid():
-            form.save()
-            return JsonResponse({'status': 'success', 'message': 'Exam added successfully'})
+            exam = form.save(commit=False)
+            if request.user.is_authenticated:
+                exam.created_by = request.user
+            exam.save()
+            return JsonResponse({'status': 'success', 'message': 'Exam added successfully', 'exam_id': str(exam.id)})
         else:
             return JsonResponse({'status': 'error', 'message': 'Invalid data', 'errors': form.errors}, status=400)
-    except Exception:
-        return JsonResponse({'status': 'error', 'message': 'Something went wrong. Please try again.'}, status=400)
+    except Exception as e:
+        return JsonResponse({'status': 'error', 'message': f'Something went wrong: {e}'}, status=400)
 
 # Update Exam
 @login_required
@@ -602,6 +651,8 @@ def update_exam(request, pk):
     try:
         data = json.loads(request.body)
         exam = get_object_or_404(Exam, pk=pk)
+        if not _can_access_exam(request.user, exam):
+            return JsonResponse({'status': 'error', 'message': 'Access denied: Exam belongs to another institution.'}, status=403)
         form = ExamForm(data, instance=exam)
         if form.is_valid():
             form.save()
@@ -618,6 +669,8 @@ def update_exam(request, pk):
 def delete_exam(request, pk):
     try:
         exam = get_object_or_404(Exam, pk=pk)
+        if not _can_access_exam(request.user, exam):
+            return JsonResponse({'status': 'error', 'message': 'Access denied: Exam belongs to another institution.'}, status=403)
         exam.delete()
         return JsonResponse({'status': 'success', 'message': 'Exam deleted successfully'})
     except Exception:
@@ -629,6 +682,8 @@ def delete_exam(request, pk):
 def get_exam_questions(request, pk):
     try:
         exam = get_object_or_404(Exam, pk=pk)
+        if not _can_access_exam(request.user, exam):
+            return JsonResponse({'status': 'error', 'message': 'Access denied: Exam belongs to another institution.'}, status=403)
         questions = ExamQuestion.objects.filter(exam=exam)
         q_list = []
         for q in questions:
@@ -658,6 +713,8 @@ def get_exam_questions(request, pk):
 @require_POST
 def add_question(request, exam_id):
     exam = get_object_or_404(Exam, pk=exam_id)
+    if not _can_access_exam(request.user, exam):
+        return JsonResponse({'status': 'error', 'message': 'Access denied: Exam belongs to another institution.'}, status=403)
     if request.content_type.startswith('multipart/form-data'):
         section_tag = request.POST.get("section_tag", "").strip() or request.POST.get("tag", "").strip()
     else:
@@ -670,6 +727,14 @@ def add_question(request, exam_id):
         form = ExamQuestionForm(data)
     if form.is_valid():
         q = form.save(commit=False)
+        if q.type == 'Code' and request.user.role != 'admin':
+            from college.permissions import get_user_college
+            from college.models import CollegeFeatureAccess
+            college = get_user_college(request.user)
+            if college:
+                features = CollegeFeatureAccess.get_for_college(college)
+                if not features.is_subscription_valid() or not getattr(features, 'enable_compiler', True):
+                    return JsonResponse({'status': 'error', 'message': 'Coding Challenge questions cannot be configured because the Online Code Compiler module is disabled for your institution.'}, status=403)
         q.exam = exam
         q.section_tag = section_tag if section_tag else None
         q.save()
@@ -683,6 +748,8 @@ def add_question(request, exam_id):
 @require_POST
 def update_question(request, exam_id, question_id):
     exam = get_object_or_404(Exam, pk=exam_id)
+    if not _can_access_exam(request.user, exam):
+        return JsonResponse({'status': 'error', 'message': 'Access denied: Exam belongs to another institution.'}, status=403)
     question = get_object_or_404(ExamQuestion, pk=question_id, exam=exam)
     if request.content_type.startswith('multipart/form-data'):
         section_tag = request.POST.get("section_tag", "").strip() or request.POST.get("tag", "").strip()
@@ -695,6 +762,14 @@ def update_question(request, exam_id, question_id):
         form = ExamQuestionForm(data, instance=question)
     if form.is_valid():
         q = form.save(commit=False)
+        if q.type == 'Code' and request.user.role != 'admin':
+            from college.permissions import get_user_college
+            from college.models import CollegeFeatureAccess
+            college = get_user_college(request.user)
+            if college:
+                features = CollegeFeatureAccess.get_for_college(college)
+                if not features.is_subscription_valid() or not getattr(features, 'enable_compiler', True):
+                    return JsonResponse({'status': 'error', 'message': 'Coding Challenge questions cannot be configured because the Online Code Compiler module is disabled for your institution.'}, status=403)
         q.section_tag = section_tag if section_tag else None
         q.save()
         return JsonResponse({'status': 'success', 'message': 'Question updated successfully'})
@@ -707,11 +782,55 @@ def update_question(request, exam_id, question_id):
 @require_POST
 def delete_question(request, exam_id, question_id):
     try:
-        question = get_object_or_404(ExamQuestion, pk=question_id, exam__pk=exam_id)
+        exam = get_object_or_404(Exam, pk=exam_id)
+        if not _can_access_exam(request.user, exam):
+            return JsonResponse({'status': 'error', 'message': 'Access denied: Exam belongs to another institution.'}, status=403)
+        question = get_object_or_404(ExamQuestion, pk=question_id, exam=exam)
         question.delete()
         return JsonResponse({'status': 'success', 'message': 'Question deleted successfully'})
     except Exception:
         return JsonResponse({'status': 'error', 'message': 'Unable to delete question.'}, status=400)
+
+
+@login_required
+@user_passes_test(is_admin)
+@require_POST
+def bulk_delete_questions(request, exam_id):
+    """Delete multiple ExamQuestion rows for an exam in one atomic request."""
+    try:
+        exam = get_object_or_404(Exam, pk=exam_id)
+        if not _can_access_exam(request.user, exam):
+            return JsonResponse(
+                {'status': 'error', 'message': 'Access denied: Exam belongs to another institution.'},
+                status=403,
+            )
+
+        data = _parse_request_payload(request)
+        raw_ids = data.get('question_ids') or []
+        if isinstance(raw_ids, (str, int)):
+            raw_ids = [raw_ids]
+
+        valid_ids = []
+        for qid in raw_ids:
+            try:
+                valid_ids.append(int(qid))
+            except (TypeError, ValueError):
+                continue
+
+        if not valid_ids:
+            return JsonResponse(
+                {'status': 'error', 'message': 'No valid questions selected for deletion.'},
+                status=400,
+            )
+
+        deleted_count, _ = ExamQuestion.objects.filter(exam=exam, pk__in=valid_ids).delete()
+        return JsonResponse({
+            'status': 'success',
+            'deleted_count': deleted_count,
+            'message': f'{deleted_count} question(s) deleted successfully.',
+        })
+    except Exception:
+        return JsonResponse({'status': 'error', 'message': 'Unable to delete selected questions.'}, status=400)
 
 # Schedule Exam
 @login_required
@@ -732,6 +851,8 @@ def schedule_exam(request, exam_id):
         logger.info(f"Content-Type: {request.content_type}")
 
         exam = get_object_or_404(Exam, pk=exam_id)
+        if not _can_access_exam(request.user, exam):
+            return JsonResponse({'status': 'error', 'message': 'Access denied: Exam belongs to another institution.'}, status=403)
         logger.info(f"Exam found: {exam.title}")
 
         data = _parse_request_payload(request)
@@ -740,11 +861,16 @@ def schedule_exam(request, exam_id):
         result_released = _coerce_bool(data.get("result_released", False))
         require_attendance = _coerce_bool(data.get("require_attendance", False))
         live_exam_monitor = _coerce_bool(data.get("live_exam_monitor", False))
+        allow_mobile = _coerce_bool(data.get("allow_mobile", False))
 
         section_values = _normalize_list_value(data.get("section"))
         data["section"] = ",".join(section_values) if section_values else None
 
         colleges = _normalize_list_value(data.get("college"))
+        if request.user.role == 'college_admin':
+            profile = getattr(request.user, 'college_admin_profile', None)
+            if profile and profile.college:
+                colleges = [str(profile.college.id)]
         courses = _normalize_list_value(data.get("course"))
         semesters = []
         years = []
@@ -821,6 +947,7 @@ def schedule_exam(request, exam_id):
                 schedule.result_released = result_released
                 schedule.require_attendance = require_attendance
                 schedule.live_exam_monitor = live_exam_monitor
+                schedule.allow_mobile = allow_mobile
                 schedule.save()
                 form.save_m2m()
                 created_schedules.append(schedule)
@@ -867,6 +994,18 @@ def schedule_exam(request, exam_id):
 @user_passes_test(is_admin)
 def admin_list_exams(request):
     exams = Exam.objects.select_related('domain').all()
+    if request.user.is_authenticated and request.user.role in ('college_admin', 'faculty'):
+        from college.permissions import get_user_college
+        user_college = get_user_college(request.user)
+        if user_college:
+            exams = exams.filter(
+                Q(created_by_id=request.user.id) |
+                Q(created_by__college_admin_profile__college=user_college) |
+                Q(created_by__faculty_profile__college=user_college) |
+                Q(schedules__college=user_college)
+            ).distinct()
+        else:
+            exams = exams.none()
     data = []
     for e in exams:
         data.append({
@@ -897,6 +1036,15 @@ def admin_list_scheduled_exams(request):
             .order_by("-start_datetime")
         )
 
+        if request.user.is_authenticated and request.user.role in ('college_admin', 'faculty'):
+            from college.permissions import get_user_college
+            user_college = get_user_college(request.user)
+            if user_college:
+                schedules = schedules.filter(college=user_college)
+            else:
+                schedules = schedules.none()
+                schedules = schedules.none()
+
         data = []
         for sch in schedules:
             start_local = timezone.localtime(sch.start_datetime) if sch.start_datetime else None
@@ -925,6 +1073,7 @@ def admin_list_scheduled_exams(request):
                 "random_question_count": getattr(sch, "random_question_count", None),
                 "questions_to_display": getattr(sch, "random_question_count", None) or getattr(sch.exam, "questions_to_display", 0),
                 "live_exam_monitor": getattr(sch, "live_exam_monitor", False),
+                "allow_mobile": getattr(sch, "allow_mobile", False),
                 "monitor_trainers": [
                     t.user_id for t in sch.monitor_trainers.all()
                 ],
@@ -983,6 +1132,7 @@ def _compute_risk_score(tab_switch_count, tab_limit, current_question, question_
 def _build_live_monitor_payload(schedule):
     students_qs = StudentProfile.objects.filter(
         is_current=True,
+        user__is_active=True,
         college=schedule.college,
         course=schedule.course,
         semester=schedule.semester,
@@ -997,7 +1147,7 @@ def _build_live_monitor_payload(schedule):
     submissions = (
         ExamResult.objects
         .select_related("student", "student__user")
-        .filter(scheduled_exam=schedule)
+        .filter(scheduled_exam=schedule, student__isnull=False, student__user__is_active=True)
         .order_by("student_id", "-submitted_at")
     )
 
@@ -1398,6 +1548,8 @@ def remove_student_exam_attempt(request, result_id):
 def admin_delete_schedule(request, pk):
     try:
         schedule = get_object_or_404(ScheduledExam, pk=pk)
+        if not _can_access_schedule(request.user, schedule):
+            return JsonResponse({'status': 'error', 'message': 'Access denied: Schedule belongs to another institution.'}, status=403)
         schedule.delete()
         return JsonResponse({'status': 'success', 'message': 'Scheduled exam deleted.'})
     except Exception:
@@ -1411,6 +1563,8 @@ def update_scheduled_exam(request, pk):
     try:
         data = _parse_request_payload(request)
         schedule = get_object_or_404(ScheduledExam, pk=pk)
+        if not _can_access_schedule(request.user, schedule):
+            return JsonResponse({'status': 'error', 'message': 'Access denied: Schedule belongs to another institution.'}, status=403)
 
         section_val = data.get("section")
         if isinstance(section_val, list):
@@ -1448,6 +1602,7 @@ def update_scheduled_exam(request, pk):
             updated_schedule.result_released = _coerce_bool(data.get("result_released", schedule.result_released))
             updated_schedule.require_attendance = _coerce_bool(data.get("require_attendance", schedule.require_attendance))
             updated_schedule.live_exam_monitor = _coerce_bool(data.get("live_exam_monitor", schedule.live_exam_monitor))
+            updated_schedule.allow_mobile = _coerce_bool(data.get("allow_mobile", schedule.allow_mobile))
             updated_schedule.save()
             form.save_m2m()
             return JsonResponse({'status': 'success', 'message': 'Schedule updated successfully'})
@@ -1464,6 +1619,8 @@ def admin_download_exam_paper(request, pk):
     Download the question paper as DOCX. Falls back to TXT if python-docx isn't available.
     """
     exam = get_object_or_404(Exam.objects.select_related("domain"), pk=pk)
+    if not _can_access_exam(request.user, exam):
+        return HttpResponse("Access denied: Exam belongs to another institution.", status=403)
     qs = ExamQuestion.objects.filter(exam=exam).order_by("id")
 
     # DOCX preferred
@@ -1557,6 +1714,8 @@ def admin_bulk_upload_questions(request, exam_id):
       - tc_input1, tc_output1, tc_input2, tc_output2 ... (up to 10 pairs)
     """
     exam = get_object_or_404(Exam, pk=exam_id)
+    if not _can_access_exam(request.user, exam):
+        return JsonResponse({"status": "error", "message": "Access denied: Exam belongs to another institution."}, status=403)
 
     if "file" not in request.FILES:
         return JsonResponse({"status": "error", "message": "No file uploaded."}, status=400)
@@ -1733,6 +1892,184 @@ def admin_bulk_upload_questions(request, exam_id):
             ExamQuestion.objects.bulk_create(bulk, batch_size=batch_size)
 
     return JsonResponse({"status": "success", "message": f"Uploaded {created} questions."})
+
+
+@login_required
+@user_passes_test(is_admin)
+@require_POST
+def admin_import_ai_questions_to_exam(request, exam_id):
+    """
+    Import questions from the centralized AIQuestionBank into this Exam.
+    Supports preview mode with exact easy/medium/hard breakdown,
+    regeneration, and approval of selected question_ids.
+    """
+    exam = get_object_or_404(Exam, pk=exam_id)
+    if not _can_access_exam(request.user, exam):
+        return JsonResponse({"status": "error", "message": "Access denied: Exam belongs to another institution."}, status=403)
+    try:
+        data = json.loads(request.body.decode('utf-8'))
+    except Exception:
+        data = request.POST
+
+    action = (data.get('action') or '').strip().lower()
+    is_preview = (action == 'preview') or bool(data.get('preview'))
+    selected_ids = data.get('question_ids', [])
+
+    if selected_ids:
+        questions_pool = list(AIQuestionBank.objects.filter(id__in=selected_ids))
+    else:
+        topic = (data.get('topic') or '').strip()
+        qs = AIQuestionBank.objects.all()
+        if topic and topic.lower() != 'all':
+            qs = qs.filter(Q(topic__iexact=topic) | Q(topic__icontains=topic))
+
+        easy_count = int(data.get('easy_count', 0) or 0)
+        medium_count = int(data.get('medium_count', 0) or 0)
+        hard_count = int(data.get('hard_count', 0) or 0)
+
+        if easy_count > 0 or medium_count > 0 or hard_count > 0:
+            pool_easy = list(qs.filter(difficulty='easy').order_by('?')[:max(0, easy_count)])
+            pool_med = list(qs.filter(difficulty='medium').order_by('?')[:max(0, medium_count)])
+            pool_hard = list(qs.filter(difficulty='hard').order_by('?')[:max(0, hard_count)])
+            questions_pool = pool_easy + pool_med + pool_hard
+
+            total_requested = easy_count + medium_count + hard_count
+            if len(questions_pool) < total_requested:
+                chosen_ids = {q.id for q in questions_pool}
+                needed = total_requested - len(questions_pool)
+                extra = list(qs.exclude(id__in=chosen_ids).order_by('?')[:needed])
+                questions_pool += extra
+                chosen_ids.update(q.id for q in extra)
+                if len(questions_pool) < total_requested:
+                    more = list(AIQuestionBank.objects.exclude(id__in=chosen_ids).order_by('?')[:total_requested - len(questions_pool)])
+                    questions_pool += more
+        else:
+            try:
+                count = max(1, min(200, int(data.get('count', 10))))
+            except ValueError:
+                count = 10
+            difficulty = (data.get('difficulty') or 'all').strip().lower()
+
+            if difficulty and difficulty != 'all':
+                if difficulty == 'adaptive':
+                    easy_needed = max(1, int(count * 0.3))
+                    hard_needed = max(1, int(count * 0.2))
+                    med_needed = max(1, count - (easy_needed + hard_needed))
+                    pool_easy = list(qs.filter(difficulty='easy').order_by('?')[:easy_needed])
+                    pool_med = list(qs.filter(difficulty='medium').order_by('?')[:med_needed])
+                    pool_hard = list(qs.filter(difficulty='hard').order_by('?')[:hard_needed])
+                    questions_pool = pool_easy + pool_med + pool_hard
+                    if len(questions_pool) < count:
+                        ids = {q.id for q in questions_pool}
+                        questions_pool += list(qs.exclude(id__in=ids).order_by('?')[:count - len(questions_pool)])
+                else:
+                    questions_pool = list(qs.filter(difficulty=difficulty).order_by('?')[:count])
+                    if len(questions_pool) < count:
+                        ids = {q.id for q in questions_pool}
+                        questions_pool += list(qs.exclude(id__in=ids).order_by('?')[:count - len(questions_pool)])
+            else:
+                questions_pool = list(qs.order_by('?')[:count])
+
+    if not questions_pool:
+        return JsonResponse({
+            'status': 'error',
+            'message': f'No questions found in AI Bank matching the selected criteria. Please adjust difficulty counts or topics.'
+        }, status=400)
+
+    # Preview mode: return the sampled questions for review and approval
+    if is_preview:
+        questions_data = []
+        for q in questions_pool:
+            opts = q.options
+            if isinstance(opts, str):
+                try:
+                    opts = json.loads(opts)
+                except Exception:
+                    pass
+            questions_data.append({
+                'id': str(q.id),
+                'question_text': q.question_text,
+                'difficulty': (q.difficulty or 'medium').lower(),
+                'type': q.type or 'MCQ',
+                'marks': float(q.marks or 1.0),
+                'negative_mark': float(q.negative_mark or 0.0),
+                'options': opts,
+                'correct_answer': q.correct_answer,
+                'explanation': q.explanation or '',
+                'topic': q.topic or '',
+            })
+        return JsonResponse({
+            'status': 'success',
+            'action': 'preview',
+            'questions': questions_data,
+            'counts': {
+                'easy': sum(1 for q in questions_pool if (q.difficulty or '').lower() == 'easy'),
+                'medium': sum(1 for q in questions_pool if (q.difficulty or '').lower() == 'medium'),
+                'hard': sum(1 for q in questions_pool if (q.difficulty or '').lower() == 'hard'),
+                'total': len(questions_pool),
+            }
+        })
+
+    # Approve & Import mode: commit questions to Exam
+    created_questions = []
+    with transaction.atomic():
+        for q in questions_pool:
+            created_questions.append(ExamQuestion(
+                exam=exam,
+                question_text=q.question_text,
+                type=q.type or 'MCQ',
+                section_tag=q.topic or exam.title,
+                marks=float(q.marks or 1.0),
+                negative_mark=float(q.negative_mark or 0.0),
+                options=q.options,
+                correct_answer=q.correct_answer,
+                input_example=q.input_example,
+                expected_output=q.expected_output,
+                test_cases=q.test_cases,
+            ))
+        ExamQuestion.objects.bulk_create(created_questions)
+
+    new_total = ExamQuestion.objects.filter(exam=exam).count()
+    return JsonResponse({
+        'status': 'success',
+        'message': f'Successfully approved and added {len(created_questions)} questions to "{exam.title}"! (Exam now has {new_total} total questions).',
+        'added_count': len(created_questions),
+        'total_count': new_total,
+    })
+
+
+@login_required
+@user_passes_test(is_admin)
+@require_GET
+def admin_ai_bank_summary_api(request):
+    """Return available topics and breakdown of questions by difficulty from AI Question Bank."""
+    from django.db.models import Count
+    topics_raw = list(AIQuestionBank.objects.values('topic').annotate(cnt=Count('id')).order_by('-cnt'))
+    total_q = AIQuestionBank.objects.count()
+
+    global_diff = {
+        'easy': AIQuestionBank.objects.filter(difficulty='easy').count(),
+        'medium': AIQuestionBank.objects.filter(difficulty='medium').count(),
+        'hard': AIQuestionBank.objects.filter(difficulty='hard').count(),
+    }
+
+    topic_breakdown = {}
+    for item in AIQuestionBank.objects.values('topic', 'difficulty').annotate(cnt=Count('id')):
+        top = item['topic']
+        diff = (item['difficulty'] or 'medium').lower()
+        if top not in topic_breakdown:
+            topic_breakdown[top] = {'easy': 0, 'medium': 0, 'hard': 0, 'total': 0}
+        topic_breakdown[top][diff] = item['cnt']
+        topic_breakdown[top]['total'] += item['cnt']
+
+    return JsonResponse({
+        'status': 'success',
+        'total_questions': total_q,
+        'topics': topics_raw,
+        'global_difficulty': global_diff,
+        'topic_breakdown': topic_breakdown,
+    })
+
 
 
 ############# END OF ADMIN SECTION FOR CURD OF EXAM ########
@@ -2111,6 +2448,7 @@ def student_get_exam(request):
             "passing_marks": e.exam.passing_marks,
             "total_questions": effective_q_count,
             "already_attempted": already_attempted,
+            "allow_mobile": bool(getattr(e, "allow_mobile", False)),
         })
 
     logger.info(f"Returning {len(exam_data)} exams to student {student.usn}")
@@ -2133,6 +2471,12 @@ def student_get_exam_questions(request, scheduled_exam_id):
         end_local = timezone.localtime(scheduled_exam.end_datetime) if scheduled_exam.end_datetime else None
         end_str = end_local.strftime("%d-%m-%Y %I:%M %p") if end_local else ""
         return JsonResponse({"error": f"Exam time is over. The scheduled window closed on {end_str}."}, status=403)
+
+    if not getattr(scheduled_exam, "allow_mobile", False) and is_mobile_phone_request(request):
+        return JsonResponse({
+            "error": "This exam cannot be taken on a mobile phone. Please open it on a laptop or desktop.",
+            "code": "MOBILE_NOT_ALLOWED"
+        }, status=403)
 
     # Check if there is already a completed latest submission for this exam (any schedule)
     latest_exam_sub = (
@@ -2299,6 +2643,12 @@ def submit_exam(request, scheduled_exam_id):
     device_token = data.get("device_token")
     device_hints = data.get("device_hints")
     device_meta = parse_device_info(request, client_hints=device_hints)
+
+    if not getattr(scheduled_exam, "allow_mobile", False) and device_meta.get("device_type") == "Mobile":
+        return JsonResponse({
+            "error": "This exam cannot be taken on a mobile phone. Please open it on a laptop or desktop.",
+            "code": "MOBILE_NOT_ALLOWED"
+        }, status=403)
 
     submission = (
         ExamResult.objects
@@ -2570,13 +2920,51 @@ def submit_exam(request, scheduled_exam_id):
     # Don't change scheduled_exam.status here - each student should be able to attempt independently
     # The exam availability is controlled by checking ExamResult per student
     
+    from django.urls import reverse
+
+    thank_you_url = f"{reverse('student_exam_thank_you')}?result_id={result.id}"
     return JsonResponse({
         "message": "Exam submitted",
         "result_id": str(result.id),
+        "redirect_url": thank_you_url,
         "total_marks": total,
         "marks_obtained": obtained,
         "correct": correct,
         "wrong": wrong
+    })
+
+
+@login_required
+@user_passes_test(is_student)
+@require_http_methods(["GET"])
+def student_exam_thank_you(request):
+    """Render submission confirmation / thank-you page after a student finishes an exam."""
+    result_id = (request.GET.get("result_id") or "").strip()
+    result = None
+    if result_id.isdigit():
+        result = (
+            ExamResult.objects
+            .filter(id=int(result_id), student__user=request.user)
+            .select_related("exam", "scheduled_exam")
+            .first()
+        )
+
+    exam_title = "your exam"
+    submitted_at = None
+    tab_exceeded = False
+    result_released = False
+    if result:
+        exam_title = result.exam_title or (result.exam.title if result.exam else "your exam")
+        submitted_at = timezone.localtime(result.submitted_at) if result.submitted_at else None
+        tab_exceeded = (result.submission_status == "accidental_submit")
+        result_released = bool(result.scheduled_exam and result.scheduled_exam.result_released)
+
+    return render(request, "exam_thank_you.html", {
+        "result": result,
+        "exam_title": exam_title,
+        "submitted_at": submitted_at,
+        "tab_exceeded": tab_exceeded,
+        "result_released": result_released,
     })
 
 @login_required
@@ -2641,6 +3029,13 @@ def student_live_update(request):
         device_token = data.get("device_token")
         device_hints = data.get("device_hints")
         device_meta = parse_device_info(request, client_hints=device_hints)
+
+        if not getattr(schedule, "allow_mobile", False) and device_meta.get("device_type") == "Mobile":
+            return JsonResponse({
+                "status": "error",
+                "code": "MOBILE_NOT_ALLOWED",
+                "error": "This exam cannot be taken on a mobile phone. Please open it on a laptop or desktop."
+            }, status=403)
 
         result = (
             ExamResult.objects
@@ -3313,8 +3708,46 @@ def evaluate_code_with_test_cases(code, language, test_cases, max_score=None):
 @csrf_exempt
 @require_http_methods(["POST"])
 def compile_code_exam(request):
+    from django.http import JsonResponse as DjangoJsonResponse
     if not request.user.is_authenticated and not request.session.get('pre_assessment_candidate'):
         return HttpResponse("Unauthorized", status=401)
+
+    # Feature gating: ensure Online Code Compiler is enabled for the student's / candidate's college
+    if request.user.is_authenticated:
+        if request.user.role != 'admin':
+            from college.permissions import get_user_college
+            from college.models import CollegeFeatureAccess
+            college = get_user_college(request.user)
+            if college:
+                features = CollegeFeatureAccess.get_for_college(college)
+                if not features.is_subscription_valid():
+                    return DjangoJsonResponse({
+                        'success': False,
+                        'error': 'Your institution subscription is currently paused or expired. Code compilation is unavailable.'
+                    }, status=403)
+                if not getattr(features, 'enable_compiler', True):
+                    return DjangoJsonResponse({
+                        'success': False,
+                        'error': 'The Online Code Compiler module has been disabled for your institution by administrator.'
+                    }, status=403)
+    elif request.session.get('pre_assessment_candidate'):
+        candidate = request.session.get('pre_assessment_candidate')
+        col_name = candidate.get('college')
+        if col_name:
+            from college.models import College, CollegeFeatureAccess
+            college = College.objects.filter(name__iexact=col_name).first()
+            if college:
+                features = CollegeFeatureAccess.get_for_college(college)
+                if not features.is_subscription_valid():
+                    return DjangoJsonResponse({
+                        'success': False,
+                        'error': 'Your institution subscription is currently paused or expired.'
+                    }, status=403)
+                if not getattr(features, 'enable_compiler', True):
+                    return DjangoJsonResponse({
+                        'success': False,
+                        'error': 'The Online Code Compiler module is disabled for your institution.'
+                    }, status=403)
     """
     Advanced Code Compiler for Exam Coding Questions
     Supports: Python, Java, C, C++, C#, JavaScript, PHP
@@ -3885,6 +4318,18 @@ def compiler_job_status(request, job_id):
     """
     if not request.user.is_authenticated and not request.session.get('pre_assessment_candidate'):
         return HttpResponse("Unauthorized", status=401)
+
+    if request.user.is_authenticated and request.user.role != 'admin':
+        from college.permissions import get_user_college
+        from college.models import CollegeFeatureAccess
+        college = get_user_college(request.user)
+        if college:
+            features = CollegeFeatureAccess.get_for_college(college)
+            if not features.is_subscription_valid() or not getattr(features, 'enable_compiler', True):
+                return JsonResponse({
+                    'success': False,
+                    'error': 'The Online Code Compiler module is disabled for your institution.'
+                }, status=403)
 
     try:
         from atomm_lms.celery import app as celery_app

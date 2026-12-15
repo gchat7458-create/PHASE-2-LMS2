@@ -1,6 +1,7 @@
 from django.utils import timezone
 import json
 import uuid
+from college.permissions import feature_required
 
 def is_valid_uuid(val):
     if not val:
@@ -70,40 +71,7 @@ def tpo_base(request):
 # 🎯 TPO Dashboard View
 @login_required
 @user_passes_test(is_tpo)
-def tpo_dashboard(request):
-    return render(request, "tpo_dashboard.html")
-
-# 📋 Trainer Daily Report View
-@login_required
-@user_passes_test(is_tpo)
-def trainer_daily_report(request):
-    return render(request, "trainer_daily_report_tpo.html")
-
-# 💬 Feedback View
-@login_required
-@user_passes_test(is_tpo)
-def tpo_feedback(request):
-    return render(request, "feedback.html")
-
-# 🧾 Student Attendance View
-@login_required
-@user_passes_test(is_tpo)
-def tpo_student_attendance(request):
-    return render(request, "student_attendance.html")
-
-# CHART Student Performance View
-# (Defined below with full analytics implementation)
-
-# 📁 Student Resume View
-# (Defined below with dynamic filters implementation)
-
-
-
-#---tpo_dashboard view---#
-
-
-@login_required
-@user_passes_test(is_tpo)
+@feature_required('enable_tpo', 'TPO Placement Portal')
 def tpo_dashboard(request):
     """Render the TPO Dashboard — all data scoped to registered college."""
     from trainer.models import TrainerProfile
@@ -492,6 +460,66 @@ def bulk_download_resumes_zip(request):
 
 #---tpo_student_performance view with chart data---#
 
+def _parse_multi_filter(querydict, key, split_commas=True):
+    """Extract ordered, deduplicated non-empty filter tokens from GET/POST params."""
+    out = []
+    seen = set()
+    for raw in querydict.getlist(key):
+        parts = str(raw or "").split(",") if split_commas else [str(raw or "")]
+        for part in parts:
+            tok = part.strip()
+            if tok and tok.lower() not in ("none", "null", "all") and tok not in seen:
+                seen.add(tok)
+                out.append(tok)
+    return out
+
+
+def _filter_by_test_tokens(qs, tokens, id_field, title_field):
+    if not tokens:
+        return qs
+    uuids = [t for t in tokens if is_valid_uuid(t)]
+    q = Q(**{f"{title_field}__in": tokens})
+    if uuids:
+        q |= Q(**{f"{id_field}__in": uuids})
+    return qs.filter(q)
+
+
+def _resolve_tpo_date_range(date_filters):
+    """Resolve one or more date presets ('today', 'yesterday', 'this_week', 'this_month') to (date_from, date_to)."""
+    from datetime import timedelta
+
+    if isinstance(date_filters, str):
+        tokens = [d.strip().lower() for d in date_filters.split(",") if d.strip()]
+    else:
+        tokens = [str(d or "").strip().lower() for d in (date_filters or []) if str(d or "").strip()]
+    tokens = [t for t in tokens if t and t != "all"]
+    if not tokens:
+        return None, None
+
+    today_date = timezone.now().date()
+    starts = []
+    ends = []
+    open_ended = False
+    for tok in tokens:
+        if tok == "today":
+            starts.append(today_date)
+            ends.append(today_date)
+        elif tok == "yesterday":
+            yday = today_date - timedelta(days=1)
+            starts.append(yday)
+            ends.append(yday)
+        elif tok == "this_week":
+            starts.append(today_date - timedelta(days=7))
+            open_ended = True
+        elif tok == "this_month":
+            starts.append(today_date - timedelta(days=30))
+            open_ended = True
+
+    if not starts:
+        return None, None
+    return min(starts), (None if open_ended else max(ends))
+
+
 # OK MAIN VIEW — TPO Performance Dashboard
 @login_required
 @user_passes_test(is_tpo)
@@ -499,27 +527,46 @@ def tpo_student_performance(request):
     tpo_profile = get_object_or_404(TpoProfile, user=request.user)
     college = tpo_profile.college
 
-    from datetime import timedelta
-    selected_course = request.GET.get("course")
-    selected_year = request.GET.get("year")
-    selected_semester = request.GET.get("semester")
-    selected_exam = request.GET.get("exam")
-    selected_practice = request.GET.get("practice")
-    date_filter = request.GET.get("date_filter", "all")
+    selected_courses = [c for c in _parse_multi_filter(request.GET, "course", split_commas=True) if c.isdigit()]
+    selected_years = [y for y in _parse_multi_filter(request.GET, "year", split_commas=True) if y.isdigit()]
+    selected_semesters = [s for s in _parse_multi_filter(request.GET, "semester", split_commas=True) if s.isdigit()]
+    selected_exams = _parse_multi_filter(request.GET, "exam", split_commas=False)
+    selected_practices = _parse_multi_filter(request.GET, "practice", split_commas=False)
+    selected_dates = [d.lower() for d in _parse_multi_filter(request.GET, "date_filter", split_commas=True) if d.lower() != "all"]
+    date_from, date_to = _resolve_tpo_date_range(selected_dates)
 
     students_qs = StudentProfile.objects.filter(college=college, is_current=True).select_related("user", "course").order_by("course__name", "year", "semester", "user__first_name")
 
-    if selected_course:
-        students_qs = students_qs.filter(course__id=selected_course)
-    if selected_year:
-        students_qs = students_qs.filter(year=selected_year)
-    if selected_semester:
-        students_qs = students_qs.filter(semester=selected_semester)
+    if selected_courses:
+        students_qs = students_qs.filter(course_id__in=[int(c) for c in selected_courses])
+    if selected_years:
+        students_qs = students_qs.filter(year__in=[int(y) for y in selected_years])
+    if selected_semesters:
+        students_qs = students_qs.filter(semester__in=[int(s) for s in selected_semesters])
 
-    # Date range filters for results
-    now = timezone.now()
-    today_date = now.date()
-    yesterday_date = today_date - timedelta(days=1)
+    from admin_panel.performance_compare import (
+        student_matches_schedule_section,
+        unattempted_status_for_student,
+    )
+    from exam.models import ScheduledExam
+    from practicetest.models import ScheduledPracticeTest
+
+    selected_exams_set = set(selected_exams)
+    selected_practices_set = set(selected_practices)
+
+    college_exam_schedules = list(ScheduledExam.objects.filter(college=college).select_related("exam"))
+    if selected_exams:
+        college_exam_schedules = [
+            sc for sc in college_exam_schedules
+            if str(sc.exam_id) in selected_exams_set or sc.exam.title in selected_exams_set
+        ]
+
+    college_prac_schedules = list(ScheduledPracticeTest.objects.filter(college=college).select_related("practice_test"))
+    if selected_practices:
+        college_prac_schedules = [
+            ps for ps in college_prac_schedules
+            if str(ps.practice_test_id) in selected_practices_set or ps.practice_test.title in selected_practices_set
+        ]
 
     data = []
     exam_avgs_all = []
@@ -527,38 +574,25 @@ def tpo_student_performance(request):
     overall_avgs_all = []
 
     for student in students_qs:
-        exam_results = ExamResult.objects.filter(student=student)
-        practice_results = PracticeResult.objects.filter(student=student)
+        exam_results = _filter_by_test_tokens(
+            ExamResult.objects.filter(student=student),
+            selected_exams,
+            "exam_id",
+            "exam_title",
+        )
+        practice_results = _filter_by_test_tokens(
+            PracticeResult.objects.filter(student=student),
+            selected_practices,
+            "practice_test_id",
+            "practice_title",
+        )
 
-        # Apply Exam filter safely
-        if selected_exam:
-            if is_valid_uuid(selected_exam):
-                exam_results = exam_results.filter(Q(exam_id=selected_exam) | Q(exam_title=selected_exam))
-            else:
-                exam_results = exam_results.filter(exam_title=selected_exam)
-
-        # Apply Practice filter safely
-        if selected_practice:
-            if is_valid_uuid(selected_practice):
-                practice_results = practice_results.filter(Q(practice_test_id=selected_practice) | Q(practice_title=selected_practice))
-            else:
-                practice_results = practice_results.filter(practice_title=selected_practice)
-
-        # Apply Date filter
-        if date_filter == "today":
-            exam_results = exam_results.filter(submitted_at__date=today_date)
-            practice_results = practice_results.filter(submitted_at__date=today_date)
-        elif date_filter == "yesterday":
-            exam_results = exam_results.filter(submitted_at__date=yesterday_date)
-            practice_results = practice_results.filter(submitted_at__date=yesterday_date)
-        elif date_filter == "this_week":
-            start_week = today_date - timedelta(days=7)
-            exam_results = exam_results.filter(submitted_at__date__gte=start_week)
-            practice_results = practice_results.filter(submitted_at__date__gte=start_week)
-        elif date_filter == "this_month":
-            start_month = today_date - timedelta(days=30)
-            exam_results = exam_results.filter(submitted_at__date__gte=start_month)
-            practice_results = practice_results.filter(submitted_at__date__gte=start_month)
+        if date_from:
+            exam_results = exam_results.filter(submitted_at__date__gte=date_from)
+            practice_results = practice_results.filter(submitted_at__date__gte=date_from)
+        if date_to:
+            exam_results = exam_results.filter(submitted_at__date__lte=date_to)
+            practice_results = practice_results.filter(submitted_at__date__lte=date_to)
 
         exam_avg = (
             sum(r.marks_obtained / r.total_marks * 100 for r in exam_results if r.total_marks > 0) / exam_results.count()
@@ -593,7 +627,25 @@ def tpo_student_performance(request):
             else:
                 status_text, status_class = "Needs Focus", "poor"
         else:
-            status_text, status_class = "No Tests", "pending"
+            has_sched_exam = (not selected_practices or bool(selected_exams)) and any(
+                sc.course_id == student.course_id
+                and sc.year == student.year
+                and sc.semester == student.semester
+                and student_matches_schedule_section(student, sc.section)
+                for sc in college_exam_schedules
+            )
+            has_sched_prac = (not selected_exams or bool(selected_practices)) and any(
+                ps.course_id == student.course_id
+                and ps.year == student.year
+                and ps.semester == student.semester
+                for ps in college_prac_schedules
+            )
+            if unattempted_status_for_student(student) == "Not Registered":
+                status_text, status_class = "Not Registered", "poor"
+            elif has_sched_exam or has_sched_prac:
+                status_text, status_class = "Not Taken", "poor"
+            else:
+                status_text, status_class = "No Tests", "pending"
 
         st_name = (student.user.get_full_name() if student.user else "") or (student.user.username if student.user else "") or f"Student-{student.id}"
 
@@ -660,35 +712,25 @@ def tpo_student_performance(request):
     very_poor_pct = round(very_poor_count / total_scored * 100, 1) if total_scored else 0.0
 
     # Scoped exam/practice results
-    exam_results_all = ExamResult.objects.filter(student__in=students_qs)
-    practice_results_all = PracticeResult.objects.filter(student__in=students_qs)
+    exam_results_all = _filter_by_test_tokens(
+        ExamResult.objects.filter(student__in=students_qs),
+        selected_exams,
+        "exam_id",
+        "exam_title",
+    )
+    practice_results_all = _filter_by_test_tokens(
+        PracticeResult.objects.filter(student__in=students_qs),
+        selected_practices,
+        "practice_test_id",
+        "practice_title",
+    )
 
-    if selected_exam:
-        if is_valid_uuid(selected_exam):
-            exam_results_all = exam_results_all.filter(Q(exam_id=selected_exam) | Q(exam_title=selected_exam))
-        else:
-            exam_results_all = exam_results_all.filter(exam_title=selected_exam)
-
-    if selected_practice:
-        if is_valid_uuid(selected_practice):
-            practice_results_all = practice_results_all.filter(Q(practice_test_id=selected_practice) | Q(practice_title=selected_practice))
-        else:
-            practice_results_all = practice_results_all.filter(practice_title=selected_practice)
-
-    if date_filter == "today":
-        exam_results_all = exam_results_all.filter(submitted_at__date=today_date)
-        practice_results_all = practice_results_all.filter(submitted_at__date=today_date)
-    elif date_filter == "yesterday":
-        exam_results_all = exam_results_all.filter(submitted_at__date=yesterday_date)
-        practice_results_all = practice_results_all.filter(submitted_at__date=yesterday_date)
-    elif date_filter == "this_week":
-        start_week = today_date - timedelta(days=7)
-        exam_results_all = exam_results_all.filter(submitted_at__date__gte=start_week)
-        practice_results_all = practice_results_all.filter(submitted_at__date__gte=start_week)
-    elif date_filter == "this_month":
-        start_month = today_date - timedelta(days=30)
-        exam_results_all = exam_results_all.filter(submitted_at__date__gte=start_month)
-        practice_results_all = practice_results_all.filter(submitted_at__date__gte=start_month)
+    if date_from:
+        exam_results_all = exam_results_all.filter(submitted_at__date__gte=date_from)
+        practice_results_all = practice_results_all.filter(submitted_at__date__gte=date_from)
+    if date_to:
+        exam_results_all = exam_results_all.filter(submitted_at__date__lte=date_to)
+        practice_results_all = practice_results_all.filter(submitted_at__date__lte=date_to)
 
     exam_ids = list(exam_results_all.values_list("exam_id", flat=True).distinct())
     practice_ids = list(practice_results_all.values_list("practice_test_id", flat=True).distinct())
@@ -813,12 +855,18 @@ def tpo_student_performance(request):
         "semesters": semesters,
         "available_exams": available_exams,
         "available_practice_tests": available_practice_tests,
-        "selected_course": selected_course,
-        "selected_year": selected_year,
-        "selected_semester": selected_semester,
-        "selected_exam": selected_exam,
-        "selected_practice": selected_practice,
-        "date_filter": date_filter,
+        "selected_courses": selected_courses,
+        "selected_years": selected_years,
+        "selected_semesters": selected_semesters,
+        "selected_exams": selected_exams,
+        "selected_practices": selected_practices,
+        "selected_dates": selected_dates,
+        "selected_course": selected_courses[0] if len(selected_courses) == 1 else "",
+        "selected_year": selected_years[0] if len(selected_years) == 1 else "",
+        "selected_semester": selected_semesters[0] if len(selected_semesters) == 1 else "",
+        "selected_exam": selected_exams[0] if len(selected_exams) == 1 else "",
+        "selected_practice": selected_practices[0] if len(selected_practices) == 1 else "",
+        "date_filter": selected_dates[0] if len(selected_dates) == 1 else "all",
         "total_students": total_students_cnt,
         "overall_exam_avg": f"{overall_exam_avg_val:.1f}%",
         "overall_practice_avg": f"{overall_practice_avg_val:.1f}%",
@@ -860,47 +908,16 @@ def tpo_student_performance(request):
 @user_passes_test(is_tpo)
 def get_student_performance_detail_api(request, student_id):
     """Returns all exam & practice test attempt logs for a specific student."""
+    from admin_panel.performance_compare import collect_student_assessment_logs
+
     tpo_profile = get_object_or_404(TpoProfile, user=request.user)
     student = get_object_or_404(StudentProfile, id=student_id, college=tpo_profile.college)
 
     st_name = (student.user.get_full_name() if student.user else "") or (student.user.username if student.user else "") or f"Student-{student.id}"
-
-    # Main Exams
-    exam_logs = []
-    for r in ExamResult.objects.filter(student=student).order_by("-submitted_at"):
-        pct = round((r.marks_obtained / r.total_marks * 100), 2) if r.total_marks > 0 else 0.0
-        exam_logs.append({
-            "result_id": str(r.id),
-            "title": r.exam_title,
-            "type": "Main Exam",
-            "marks": f"{r.marks_obtained} / {r.total_marks}",
-            "pct": f"{pct:.1f}%",
-            "pct_val": pct,
-            "status": "Passed" if pct >= 50 else "Failed",
-            "date": r.submitted_at.strftime("%d %b %Y, %I:%M %p"),
-            "device_info": r.device_info or "-",
-            "device_type": r.device_type or "-",
-            "os_name": r.os_name or "-",
-            "browser_name": r.browser_name or "-",
-            "ip_address": r.ip_address or "-",
-        })
-
-    # Practice Tests
-    practice_logs = []
-    for r in PracticeResult.objects.filter(student=student).order_by("-submitted_at"):
-        pct = round((r.marks_obtained / r.total_marks * 100), 2) if r.total_marks > 0 else 0.0
-        practice_logs.append({
-            "result_id": str(r.id),
-            "title": r.practice_title,
-            "type": "Practice Test",
-            "marks": f"{r.marks_obtained} / {r.total_marks}",
-            "pct": f"{pct:.1f}%",
-            "pct_val": pct,
-            "status": "Passed" if pct >= 50 else "Failed",
-            "date": r.submitted_at.strftime("%d %b %Y, %I:%M %p"),
-        })
+    exam_logs, practice_logs = collect_student_assessment_logs(student)
 
     return JsonResponse({
+        "student_id": str(student.id),
         "student_name": st_name,
         "usn": student.usn or "—",
         "course": student.course.name if student.course else "—",
@@ -954,152 +971,265 @@ def get_performance_data(request):
     return JsonResponse({"data": chart_data})
 
 
+def _build_tpo_performance_xlsx_bytes(
+    request_user,
+    college,
+    course_ids,
+    selected_years,
+    selected_semesters,
+    selected_exams,
+    selected_practices,
+    date_from,
+    date_to,
+):
+    """Build Excel workbook bytes for TPO performance scoped to `course_ids` (empty = all courses)."""
+    import openpyxl
+    from admin_panel.performance_compare import build_exam_comparison_data, build_exam_comparison_workbook
+    from admin_panel.tracker_service import _write_table_sheet
+    from exam.models import ExamResult, ScheduledExam
+    from practicetest.models import PracticeResult, ScheduledPracticeTest
+
+    students_qs = StudentProfile.objects.filter(college=college, is_current=True)
+    if course_ids:
+        students_qs = students_qs.filter(course_id__in=[int(c) for c in course_ids])
+    if selected_years:
+        students_qs = students_qs.filter(year__in=[int(y) for y in selected_years])
+    if selected_semesters:
+        students_qs = students_qs.filter(semester__in=[int(s) for s in selected_semesters])
+
+    include_exams = bool(selected_exams or not selected_practices)
+    include_practice = bool(selected_practices or not selected_exams)
+
+    items = []
+    seen_keys = set()
+
+    def _add_item(ttype, tid):
+        if not tid:
+            return
+        k = (ttype, str(tid))
+        if k not in seen_keys:
+            seen_keys.add(k)
+            items.append({"type": ttype, "id": str(tid)})
+
+    if include_exams:
+        er_qs = _filter_by_test_tokens(
+            ExamResult.objects.filter(student__in=students_qs),
+            selected_exams,
+            "exam_id",
+            "exam_title",
+        )
+        if date_from:
+            er_qs = er_qs.filter(submitted_at__date__gte=date_from)
+        if date_to:
+            er_qs = er_qs.filter(submitted_at__date__lte=date_to)
+
+        for eid, pre_id in er_qs.order_by("exam_title").values_list("exam_id", "pre_assessment_id").distinct():
+            if pre_id:
+                _add_item("pre_assessment", pre_id)
+            elif eid:
+                _add_item("exam", eid)
+
+        if not date_from and not date_to:
+            sched_qs = ScheduledExam.objects.filter(college=college)
+            if course_ids:
+                sched_qs = sched_qs.filter(course_id__in=[int(c) for c in course_ids])
+            if selected_years:
+                sched_qs = sched_qs.filter(year__in=[int(y) for y in selected_years])
+            if selected_semesters:
+                sched_qs = sched_qs.filter(semester__in=[int(s) for s in selected_semesters])
+            sched_qs = _filter_by_test_tokens(sched_qs, selected_exams, "exam_id", "exam__title")
+            for eid in sched_qs.order_by("exam__title").values_list("exam_id", flat=True).distinct():
+                _add_item("exam", eid)
+
+    if include_practice:
+        pr_qs = _filter_by_test_tokens(
+            PracticeResult.objects.filter(student__in=students_qs),
+            selected_practices,
+            "practice_test_id",
+            "practice_title",
+        )
+        if date_from:
+            pr_qs = pr_qs.filter(submitted_at__date__gte=date_from)
+        if date_to:
+            pr_qs = pr_qs.filter(submitted_at__date__lte=date_to)
+
+        for pid in pr_qs.order_by("practice_title").values_list("practice_test_id", flat=True).distinct():
+            _add_item("practice", pid)
+
+        if not date_from and not date_to:
+            psched_qs = ScheduledPracticeTest.objects.filter(college=college)
+            if course_ids:
+                psched_qs = psched_qs.filter(course_id__in=[int(c) for c in course_ids])
+            if selected_years:
+                psched_qs = psched_qs.filter(year__in=[int(y) for y in selected_years])
+            if selected_semesters:
+                psched_qs = psched_qs.filter(semester__in=[int(s) for s in selected_semesters])
+            psched_qs = _filter_by_test_tokens(psched_qs, selected_practices, "practice_test_id", "practice_test__title")
+            for pid in psched_qs.order_by("practice_test__title").values_list("practice_test_id", flat=True).distinct():
+                _add_item("practice", pid)
+
+    if items:
+        compare_data = build_exam_comparison_data(
+            request_user,
+            items=items,
+            college_id=str(college.id),
+            course_raw=",".join(str(c) for c in course_ids),
+            year_raw=",".join(selected_years),
+            semester_raw=",".join(selected_semesters),
+            submitted_date_from=date_from,
+            submitted_date_to=date_to,
+        )
+        return build_exam_comparison_workbook(compare_data)
+
+    wb = openpyxl.Workbook()
+    default_ws = wb.active
+    _write_table_sheet(
+        wb,
+        "Student Performance Analytics",
+        f"Scope: {college.name}  |  No matching exams or attempts found for the selected filters.",
+        ["USN", "Student Name", "Course", "Year", "Semester", "Exam Title", "Score (%)", "Status"],
+        [],
+    )
+    wb.remove(default_ws)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
 @login_required
 @user_passes_test(is_tpo)
 def download_performance_excel(request):
-    """Download Student Performance Excel with properly aligned logo, banner, and table."""
+    """Download Performance Excel (or ZIP of separate per-course Excel files when multiple courses are selected)."""
+    import re
+    import zipfile
 
-    import io, pandas as pd, openpyxl
-    from django.http import FileResponse
-    from django.shortcuts import get_object_or_404
-    from openpyxl.drawing.image import Image
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
-    from tpo.models import TpoProfile
-    from student.models import StudentProfile
-    from exam.models import ExamResult
-    from practicetest.models import PracticeResult
-    from college.models import Course
-
-    # ---------- Identify TPO ----------
-    tpo_profile = get_object_or_404(TpoProfile, user=request.user)
+    tpo_profile = get_object_or_404(TpoProfile.objects.select_related("college"), user=request.user)
     college = tpo_profile.college
 
-    # ---------- Filters ----------
-    course_id = request.GET.get("course")
-    year = request.GET.get("year")
-    semester = request.GET.get("semester")
+    selected_courses = [c for c in _parse_multi_filter(request.GET, "course", split_commas=True) if c.isdigit()]
+    selected_years = [y for y in _parse_multi_filter(request.GET, "year", split_commas=True) if y.isdigit()]
+    selected_semesters = [s for s in _parse_multi_filter(request.GET, "semester", split_commas=True) if s.isdigit()]
+    selected_exams = _parse_multi_filter(request.GET, "exam", split_commas=False)
+    selected_practices = _parse_multi_filter(request.GET, "practice", split_commas=False)
+    selected_dates = [d.lower() for d in _parse_multi_filter(request.GET, "date_filter", split_commas=True) if d.lower() != "all"]
+    date_from, date_to = _resolve_tpo_date_range(selected_dates)
 
-    course_id = course_id if course_id and course_id != "None" else None
-    year = year if year and year != "None" else None
-    semester = semester if semester and semester != "None" else None
+    safe_college = re.sub(r"[^A-Za-z0-9._-]+", "_", (college.name or "College")).strip("_") or "College"
 
-    students = StudentProfile.objects.filter(college=college, is_current=True).select_related("user", "course")
-    if course_id:
-        students = students.filter(course_id=int(course_id))
-    if year:
-        students = students.filter(year=int(year))
-    if semester:
-        students = students.filter(semester=int(semester))
+    if len(selected_courses) > 1:
+        course_name_map = {
+            str(cid): cname
+            for cid, cname in Course.objects.filter(id__in=[int(c) for c in selected_courses]).values_list("id", "name")
+        }
+        zip_buf = io.BytesIO()
+        used_names = set()
+        with zipfile.ZipFile(zip_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for cid in selected_courses:
+                cname = course_name_map.get(cid, f"Course_{cid}")
+                safe_course = re.sub(r"[^A-Za-z0-9._-]+", "_", cname).strip("_") or f"Course_{cid}"
+                xlsx_bytes = _build_tpo_performance_xlsx_bytes(
+                    request.user,
+                    college,
+                    [cid],
+                    selected_years,
+                    selected_semesters,
+                    selected_exams,
+                    selected_practices,
+                    date_from,
+                    date_to,
+                )
+                entry_name = f"Student_Performance_{safe_college}_{safe_course}.xlsx"
+                counter = 2
+                while entry_name in used_names:
+                    entry_name = f"Student_Performance_{safe_college}_{safe_course}_{counter}.xlsx"
+                    counter += 1
+                used_names.add(entry_name)
+                zf.writestr(entry_name, xlsx_bytes)
 
-    # ---------- Build Dataset ----------
-    data = []
-    for student in students:
-        exam_results = ExamResult.objects.filter(student=student)
-        practice_results = PracticeResult.objects.filter(student=student)
+        zip_filename = f"Student_Performance_{safe_college}_Selected_Courses.zip"
+        resp = HttpResponse(zip_buf.getvalue(), content_type="application/zip")
+        resp["Content-Disposition"] = f'attachment; filename="{zip_filename}"'
+        return resp
 
-        exam_avg = (
-            sum([r.marks_obtained / r.total_marks * 100 for r in exam_results if r.total_marks > 0]) / len(exam_results)
-            if exam_results else 0
-        )
-        practice_avg = (
-            sum([r.marks_obtained / r.total_marks * 100 for r in practice_results if r.total_marks > 0]) / len(practice_results)
-            if practice_results else 0
-        )
+    xlsx_bytes = _build_tpo_performance_xlsx_bytes(
+        request.user,
+        college,
+        selected_courses,
+        selected_years,
+        selected_semesters,
+        selected_exams,
+        selected_practices,
+        date_from,
+        date_to,
+    )
+    if len(selected_courses) == 1:
+        cname = Course.objects.filter(id=int(selected_courses[0])).values_list("name", flat=True).first() or f"Course_{selected_courses[0]}"
+        safe_course = re.sub(r"[^A-Za-z0-9._-]+", "_", cname).strip("_") or "Course"
+        filename = f"Student_Performance_{safe_college}_{safe_course}.xlsx"
+    else:
+        filename = f"Student_Performance_{safe_college}.xlsx"
 
-        overall_avg = round((exam_avg + practice_avg) / 2, 2) if (exam_avg or practice_avg) else 0
+    resp = HttpResponse(
+        xlsx_bytes,
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    resp["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return resp
 
-        data.append({
-            "Student": student.user.get_full_name(),
-            "USN": student.usn,
-            "Course": student.course.name if student.course else "—",
-            "Year": student.year,
-            "Semester": student.semester,
-            "Exam Avg (%)": round(exam_avg, 2),
-            "Practice Avg (%)": round(practice_avg, 2),
-            "Overall Avg (%)": overall_avg,
-        })
 
-    if not data:
-        data = [{
-            "Student": "No Data Found",
-            "USN": "-",
-            "Course": "-",
-            "Year": "-",
-            "Semester": "-",
-            "Exam Avg (%)": "-",
-            "Practice Avg (%)": "-",
-            "Overall Avg (%)": "-"
-        }]
+@login_required
+@user_passes_test(is_tpo)
+def download_selected_students_report_excel(request):
+    """Download an Excel performance report for the student(s) selected by the TPO."""
+    from admin_panel.performance_compare import (
+        build_selected_students_workbook,
+        parse_selected_student_uuids,
+    )
 
-    df = pd.DataFrame(data)
+    if request.method not in ("GET", "POST"):
+        return JsonResponse({"error": "Method not allowed."}, status=405)
 
-    # ---------- Create Workbook ----------
-    buffer = io.BytesIO()
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Performance Analytics"
+    tpo_profile = get_object_or_404(TpoProfile.objects.select_related("college"), user=request.user)
+    college = tpo_profile.college
 
-    # ---------- Styles ----------
-    green_fill = PatternFill(start_color="008037", end_color="008037", fill_type="solid")
-    center = Alignment(horizontal="center", vertical="center")
-    thin_border = Border(left=Side(style="thin"), right=Side(style="thin"),
-                         top=Side(style="thin"), bottom=Side(style="thin"))
+    student_ids = parse_selected_student_uuids(request)
+    if not student_ids:
+        return JsonResponse({"error": "Please select at least one student to download a report."}, status=400)
 
-    # ---------- Logo ----------
-    logo_path = "static/images/atomshaalelogo.png"
-    try:
-        img = Image(logo_path)
-        img.width, img.height = 160, 70
-        ws.add_image(img, "A1")
-    except Exception as e:
-        print("Logo load failed:", e)
+    students = list(
+        StudentProfile.objects
+        .filter(id__in=student_ids, college=college, is_current=True)
+        .select_related("user", "course", "section")
+        .order_by("user__first_name", "usn")
+    )
+    if not students:
+        return JsonResponse({"error": "No matching students found in your college."}, status=404)
 
-    # ---------- Banner ----------
-    ws.merge_cells("C1:O3")
-    ws["C1"] = "STUDENT PERFORMANCE ANALYTICS"
-    ws["C1"].font = Font(size=22, bold=True, color="FFFFFF", name="Calibri")
-    ws["C1"].alignment = center
-    for row in ws["C1:O3"]:
-        for cell in row:
-            cell.fill = green_fill
+    params = request.POST if request.method == "POST" else request.GET
+    selected_exams = _parse_multi_filter(params, "exam", split_commas=False)
+    selected_practices = _parse_multi_filter(params, "practice", split_commas=False)
+    selected_dates = [d.lower() for d in _parse_multi_filter(params, "date_filter", split_commas=True) if d.lower() != "all"]
+    date_from, date_to = _resolve_tpo_date_range(selected_dates)
 
-    # ---------- Table Header (Row 7) ----------
-    start_row = 7
-    headers = list(df.columns)
-    for i, header in enumerate(headers, start=1):
-        c = ws.cell(row=start_row, column=i, value=header)
-        c.font = Font(bold=True, color="FFFFFF")
-        c.fill = green_fill
-        c.alignment = center
-        c.border = thin_border
+    include_exams = bool(selected_exams or not selected_practices)
+    include_practice = bool(selected_practices or not selected_exams)
 
-    # ---------- Table Data (From Row 8) ----------
-    for r_idx, row in enumerate(df.itertuples(index=False), start=start_row + 1):
-        for c_idx, value in enumerate(row, start=1):
-            cell = ws.cell(row=r_idx, column=c_idx, value=value)
-            cell.alignment = center
-            cell.border = thin_border
-
-    # ---------- Auto-fit Columns ----------
-    for i, column_cells in enumerate(ws.columns, start=1):
-        max_length = max(len(str(cell.value)) if cell.value else 0 for cell in column_cells)
-        ws.column_dimensions[get_column_letter(i)].width = min(max(max_length + 3, 12), 40)
-
-    # ---------- Footer ----------
-    footer_row = ws.max_row + 3
-    ws.merge_cells(f"A{footer_row}:O{footer_row}")
-    footer = ws[f"A{footer_row}"]
-    footer.value = "Atomshaale — Powered by ATOM"
-    footer.font = Font(italic=True, color="808080", size=10)
-    footer.alignment = center
-
-    # ---------- Save ----------
-    wb.save(buffer)
-    buffer.seek(0)
-
-    filename = f"Student_Performance_{college.name.replace(' ', '_')}.xlsx"
-    return FileResponse(buffer, as_attachment=True, filename=filename)
+    xlsx_bytes, filename = build_selected_students_workbook(
+        students,
+        scope_label=college.name,
+        selected_exam=selected_exams,
+        selected_practice=selected_practices,
+        date_from=date_from,
+        date_to=date_to,
+        include_exams=include_exams,
+        include_practice=include_practice,
+    )
+    resp = HttpResponse(
+        xlsx_bytes,
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    resp["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return resp
 #---tpo_student_attendance view with chart data---#
 
 # CHART Attendance Dashboard

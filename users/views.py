@@ -2,6 +2,7 @@
 import logging
 
 from django.contrib.auth import authenticate, login,logout,get_user_model
+from django.core.exceptions import ValidationError
 from django.shortcuts import render, redirect
 from .forms import (
     CustomSetPasswordForm,
@@ -60,6 +61,32 @@ def login_view(request):
             else:
                 user = None
             if user is not None:
+                # --- Institution / College subscription check ---
+                if user.role != 'admin':
+                    from college.permissions import get_user_college
+                    from college.models import CollegeFeatureAccess
+                    college = get_user_college(user)
+                    if college:
+                        features = CollegeFeatureAccess.get_for_college(college)
+                        if not features.is_subscription_valid() or not college.is_active:
+                            if features.is_expired:
+                                exp_d = features._get_end_date()
+                                exp_str = exp_d.strftime('%d %b %Y') if exp_d else 'recently'
+                                msg = (
+                                    f"Your institution's ({college.name}) subscription expired on {exp_str}. "
+                                    f"Portal access is currently suspended. Please contact your administrator."
+                                )
+                            else:
+                                msg = (
+                                    f"Your institution's ({college.name}) subscription is currently paused / suspended. "
+                                    f"Portal access is disabled. Please contact your administrator."
+                                )
+                            if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+                                return JsonResponse({'status': 'error', 'message': msg}, status=HTTPStatus.FORBIDDEN)
+                            messages.error(request, msg)
+                            return render(request, 'login.html', {'form': form})
+                # --- End institution subscription check ---
+
                 # --- Student group pause check ---
                 if user.role == 'student':
                     from student.models import StudentProfile
@@ -112,8 +139,12 @@ def login_view(request):
                     redirect_target = reverse('student_home_page')
                 elif user.role == 'trainer':
                     redirect_target = reverse('trainer_dashboard')
+                elif user.role == 'faculty':
+                    redirect_target = reverse('faculty_dashboard')
                 elif user.role == 'tpo':
                     redirect_target = reverse('tpo_dashboard')
+                elif user.role == 'college_admin':
+                    redirect_target = reverse('college_admin_dashboard')
                 else:
                     redirect_target = reverse('admin_dashboard')
 
@@ -161,6 +192,8 @@ def student_register(request):
                 else:
                     messages.success(request, "Registration is complete. Your verification email has been queued. If it does not arrive, use the verification resend link on the login page.")
                 return redirect('login')
+            except ValidationError as e:
+                messages.error(request, e.message if hasattr(e, 'message') else '; '.join(e.messages))
             except Exception as e:
                 messages.error(request, f"An error occurred during registration: {str(e)}")
         else:

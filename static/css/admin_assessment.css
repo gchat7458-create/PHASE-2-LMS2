@@ -28,11 +28,31 @@ body.dark-mode {
   --toast-error: #ffffff;
 }
 
-*, *::before, *::after {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
-body, input, textarea, select, button, table, td, th, label, span, div, .modal-content, p, h1, h2, h3, h4, h5, h6 {
+body,
+input,
+textarea,
+select,
+button,
+table,
+td,
+th,
+label,
+span,
+div,
+.modal-content,
+p,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
   font-family: var(--font-family) !important;
 }
 
@@ -58,10 +78,11 @@ body, input, textarea, select, button, table, td, th, label, span, div, .modal-c
   cursor: pointer;
   font-size: 14px;
   font-weight: 500;
-  box-shadow: 0 4px 10px rgba(0,0,0,0.15);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.15);
   transition: background 0.4s, transform 0.3s;
   z-index: 10000;
 }
+
 #theme-toggle:hover {
   transform: scale(1.05);
 }
@@ -78,20 +99,24 @@ body, input, textarea, select, button, table, td, th, label, span, div, .modal-c
   background: var(--card-bg);
   border-radius: 6px;
   overflow: hidden;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
   animation: fadeIn 0.6s ease-in-out;
 }
 
-.exam-table th, .exam-table td,
-.question-table th, .question-table td,
-.schedule-table th, .schedule-table td {
+.exam-table th,
+.exam-table td,
+.question-table th,
+.question-table td,
+.schedule-table th,
+.schedule-table td {
   padding: 12px 10px;
   border: 1px solid var(--table-border);
   text-align: left;
   transition: background 0.3s;
 }
 
-.exam-table th, .schedule-table th {
+.exam-table th,
+.schedule-table th {
   background: #008037;
   color: #fff;
 }
@@ -99,7 +124,7 @@ body, input, textarea, select, button, table, td, th, label, span, div, .modal-c
 .exam-table tr:nth-child(even),
 .question-table tr:nth-child(even),
 .schedule-table tr:nth-child(even) {
-  background: rgba(0,0,0,0.02);
+  background: rgba(0, 0, 0, 0.02);
 }
 
 .exam-table tr:hover,
@@ -127,16 +152,40 @@ body, input, textarea, select, button, table, td, th, label, span, div, .modal-c
 
 .action-btn:hover {
   transform: translateY(-2px);
-  box-shadow: 0 4px 10px rgba(0,0,0,0.18);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.18);
 }
 
-.action-btn.delete { background: #000000; color: #ffffff; }
-.action-btn.edit   { background: #008037; color: #ffffff; }
-.action-btn.schedule { background: #000000; color: #ffffff; }
-.action-btn.preview-exam { background: #008037; color: #ffffff; }
+.action-btn.delete {
+  background: #000000;
+  color: #ffffff;
+}
 
-body.dark-mode .action-btn.delete { background: #2a2a2a; color: #ffffff; border: 1px solid #444; }
-body.dark-mode .action-btn.schedule { background: #2a2a2a; color: #ffffff; border: 1px solid #444; }
+.action-btn.edit {
+  background: #008037;
+  color: #ffffff;
+}
+
+.action-btn.schedule {
+  background: #000000;
+  color: #ffffff;
+}
+
+.action-btn.preview-exam {
+  background: #008037;
+  color: #ffffff;
+}
+
+body.dark-mode .action-btn.delete {
+  background: #2a2a2a;
+  color: #ffffff;
+  border: 1px solid #444;
+}
+
+body.dark-mode .action-btn.schedule {
+  background: #2a2a2a;
+  color: #ffffff;
+  border: 1px solid #444;
+}
 
 /* Keep action buttons aligned and evenly spaced in table action cells */
 .action-group {
@@ -171,9 +220,10 @@ body.dark-mode .action-btn.schedule { background: #2a2a2a; color: #ffffff; borde
   margin-bottom: 14px;
   transition: transform 0.2s, box-shadow 0.2s, background 0.4s;
 }
+
 .add-btn:hover {
   transform: scale(1.04);
-  box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
 }
 
 /* ---------------------------
@@ -194,13 +244,18 @@ select {
   transition: border 0.3s, box-shadow 0.3s, background 0.4s, color 0.4s;
 }
 
-input:focus, textarea:focus, select:focus {
+input:focus,
+textarea:focus,
+select:focus {
   border-color: #008037;
-  box-shadow: 0 0 6px rgba(0,128,55,0.35);
+  box-shadow: 0 0 6px rgba(0, 128, 55, 0.35);
   outline: none;
 }
 
-label { margin-top: 9px; font-weight: 500; }
+label {
+  margin-top: 9px;
+  font-weight: 500;
+}
 
 /* ---------------------------
    Toast Notifications
@@ -219,8 +274,15 @@ label { margin-top: 9px; font-weight: 500; }
   font-weight: 500;
   color: #fff;
 }
-.toast.toast-success { background: var(--toast-success); }
-.toast.toast-error { background: var(--toast-error); }
+
+.toast.toast-success {
+  background: var(--toast-success);
+}
+
+.toast.toast-error {
+  background: var(--toast-error);
+}
+
 .toast.show {
   opacity: 1;
   transform: translateX(0);
@@ -231,6 +293,7 @@ label { margin-top: 9px; font-weight: 500; }
    Keep assessment action buttons compact instead of full-width.
 --------------------------- */
 @media (max-width: 991px) {
+
   #assessment-root button,
   #assessment-root .add-btn,
   #assessment-root .action-btn {
@@ -256,13 +319,18 @@ label { margin-top: 9px; font-weight: 500; }
   display: none;
   position: fixed;
   z-index: 9999;
-  left: 0; top: 0;
-  width: 100vw; height: 100vh;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100vh;
   overflow: auto;
-  background: rgba(0,0,0,0.35);
+  background: rgba(0, 0, 0, 0.35);
   animation: fadeIn 0.4s;
 }
-.modal.modal-show { display: block; }
+
+.modal.modal-show {
+  display: block;
+}
 
 /* FULL SCREEN LIVE MONITOR */
 .fullscreen-modal {
@@ -323,7 +391,7 @@ label { margin-top: 9px; font-weight: 500; }
   border-radius: 14px;
   border: 1px solid #d7e7dc;
   background: #ffffff;
-  box-shadow: 0 4px 14px rgba(0,0,0,0.06);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
   text-align: center;
   font-size: 20px;
   font-weight: 700;
@@ -351,9 +419,20 @@ label { margin-top: 9px; font-weight: 500; }
 }
 
 @keyframes pulse {
-  0% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.4; transform: scale(1.4); }
-  100% { opacity: 1; transform: scale(1); }
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.4;
+    transform: scale(1.4);
+  }
+
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .monitor-filters {
@@ -486,7 +565,7 @@ tr.retake-allowed {
   border-radius: 8px;
   width: 95%;
   max-width: 520px;
-  box-shadow: 0 3px 24px rgba(0,0,0,0.14);
+  box-shadow: 0 3px 24px rgba(0, 0, 0, 0.14);
   animation: scaleIn 0.4s ease;
 }
 
@@ -766,6 +845,7 @@ tr.retake-allowed {
     opacity: 0;
     transform: translateY(-5px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -1010,14 +1090,14 @@ tr.retake-allowed {
   background: #fff;
   border-radius: 50%;
   transition: 0.25s;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.25);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 
-.switch input:checked + .slider {
+.switch input:checked+.slider {
   background: #008037;
 }
 
-.switch input:checked + .slider::before {
+.switch input:checked+.slider::before {
   transform: translateX(24px);
 }
 
@@ -1030,25 +1110,37 @@ tr.retake-allowed {
 /* ---------------------------
    Dynamic Question Rows
 --------------------------- */
-.mcq-opt-row, .tc-row, .kw-row {
+.mcq-opt-row,
+.tc-row,
+.kw-row {
   display: flex;
   gap: .5em;
   align-items: center;
   margin-bottom: 2px;
 }
-.add-mcq-opt, .remove-mcq-opt,
-.add-tc-btn, .remove-tc-btn,
-.add-kw-btn, .remove-kw-btn {
+
+.add-mcq-opt,
+.remove-mcq-opt,
+.add-tc-btn,
+.remove-tc-btn,
+.add-kw-btn,
+.remove-kw-btn {
   font-size: 0.9em;
   transition: transform 0.2s;
 }
-.add-mcq-opt:hover, .remove-mcq-opt:hover,
-.add-tc-btn:hover, .remove-tc-btn:hover,
-.add-kw-btn:hover, .remove-kw-btn:hover {
+
+.add-mcq-opt:hover,
+.remove-mcq-opt:hover,
+.add-tc-btn:hover,
+.remove-tc-btn:hover,
+.add-kw-btn:hover,
+.remove-kw-btn:hover {
   transform: scale(1.1);
 }
 
-#mcq-options-list, #tc-list, #kw-list {
+#mcq-options-list,
+#tc-list,
+#kw-list {
   margin-bottom: 10px;
 }
 
@@ -1056,12 +1148,25 @@ tr.retake-allowed {
    Keyframes
 --------------------------- */
 @keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
 }
+
 @keyframes scaleIn {
-  from { transform: scale(0.9); opacity: 0; }
-  to { transform: scale(1); opacity: 1; }
+  from {
+    transform: scale(0.9);
+    opacity: 0;
+  }
+
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
 }
 
 /* ---------------------------
@@ -1071,17 +1176,40 @@ tr.retake-allowed {
   #assessment-root {
     padding: 12px 8px;
   }
+
   #theme-toggle {
     top: 10px;
     right: 10px;
     padding: 6px 12px;
     font-size: 12px;
   }
-  .modal-content { width: 99vw; padding: 13px 3vw; }
-  .exam-table, .question-table, .schedule-table { font-size: 12px; overflow-x: auto; display: block; }
-  .add-btn, .action-btn { width: 100%; margin-bottom: 8px; }
-  .schedule-grid { grid-template-columns: 1fr; }
-  #schedule-modal .schedule-form .add-btn { width: 100%; }
+
+  .modal-content {
+    width: 99vw;
+    padding: 13px 3vw;
+  }
+
+  .exam-table,
+  .question-table,
+  .schedule-table {
+    font-size: 12px;
+    overflow-x: auto;
+    display: block;
+  }
+
+  .add-btn,
+  .action-btn {
+    width: 100%;
+    margin-bottom: 8px;
+  }
+
+  .schedule-grid {
+    grid-template-columns: 1fr;
+  }
+
+  #schedule-modal .schedule-form .add-btn {
+    width: 100%;
+  }
 }
 
 /* === Bulk Upload Format Modal === */
@@ -1200,9 +1328,12 @@ tr.retake-allowed {
   #bulk-format-modal .modal-content {
     padding: 14px;
   }
-  #bulk-format-modal th, #bulk-format-modal td {
+
+  #bulk-format-modal th,
+  #bulk-format-modal td {
     font-size: 0.8em;
   }
+
   #bulk-format-modal h3 {
     font-size: 1.2em;
   }
@@ -1213,9 +1344,11 @@ tr.retake-allowed {
   background: rgba(255, 255, 0, 0.06);
   transition: background 180ms;
 }
+
 .search-wrap {
   margin: 8px 0 12px;
 }
+
 .search-wrap input[type="search"] {
   width: 100%;
   max-width: 420px;
@@ -1223,6 +1356,7 @@ tr.retake-allowed {
   border-radius: 4px;
   border: 1px solid #ddd;
 }
+
 .no-results-row td {
   text-align: center;
   font-style: italic;
@@ -1243,24 +1377,31 @@ tr.retake-allowed {
     padding: 5px 10px;
   }
 
-  .exam-table, .question-table, .schedule-table {
+  .exam-table,
+  .question-table,
+  .schedule-table {
     font-size: 11.5px;
     overflow-x: auto;
     display: block;
     border-radius: 4px;
   }
 
-  th, td {
+  th,
+  td {
     padding: 6px 8px;
   }
 
-  .add-btn, .action-btn {
+  .add-btn,
+  .action-btn {
     width: 100%;
     margin: 4px 0;
     font-size: 13px;
   }
 
-  input[type="text"], input[type="number"], select, textarea {
+  input[type="text"],
+  input[type="number"],
+  select,
+  textarea {
     font-size: 13px;
     padding: 6px;
   }
@@ -1282,7 +1423,8 @@ tr.retake-allowed {
     font-size: 1em;
   }
 
-  #bulk-format-modal th, #bulk-format-modal td {
+  #bulk-format-modal th,
+  #bulk-format-modal td {
     font-size: 0.75em;
   }
 
@@ -1293,6 +1435,7 @@ tr.retake-allowed {
     font-size: 13px;
   }
 }
+
 .submission-table-wrapper {
   max-height: 500px;
   overflow-y: auto;
@@ -1307,7 +1450,7 @@ tr.retake-allowed {
   margin: 10px 0 14px;
 }
 
-.live-summary > div {
+.live-summary>div {
   background: rgba(0, 128, 55, 0.08);
   border: 1px solid var(--table-border);
   border-radius: 8px;
@@ -1865,17 +2008,21 @@ tr.retake-allowed {
     flex-direction: column;
     align-items: stretch;
   }
+
   .btn-schedule-new-exam {
     justify-content: center;
   }
+
   .scheduled-exam-card {
     padding: 10px 12px;
   }
+
   .scheduled-exam-card .card-header-row {
     flex-direction: column;
     align-items: flex-start;
     gap: 8px;
   }
+
   .scheduled-exam-card .card-actions-group {
     width: 100%;
     justify-content: flex-start;
@@ -1893,54 +2040,68 @@ tr.retake-allowed {
 body.dark-mode .scheduled-header-title {
   color: #ffffff;
 }
+
 body.dark-mode .scheduled-header-subtitle {
   color: #94a3b8;
 }
+
 body.dark-mode .scheduled-search-bar input[type="search"] {
   background: #1e1e1e;
   border-color: #334155;
   color: #ffffff;
 }
+
 body.dark-mode .scheduled-exam-card {
   background: #1e1e1e;
   border-color: #334155;
 }
+
 body.dark-mode .scheduled-exam-card .card-exam-title {
   color: #ffffff;
 }
+
 body.dark-mode .scheduled-exam-card .card-exam-sub {
   color: #94a3b8;
 }
+
 body.dark-mode .scheduled-exam-card .meta-pipe {
   color: #475569;
 }
+
 body.dark-mode .scheduled-exam-card .card-metrics-row {
   border-top-color: #2d2d2d;
 }
+
 body.dark-mode .sch-metric-value {
   color: #f1f5f9;
 }
+
 body.dark-mode .sch-metric-subtime {
   color: #94a3b8;
 }
+
 body.dark-mode .sch-metric-label {
   color: #94a3b8;
 }
+
 body.dark-mode .sch-card-btn-delete {
   background: transparent;
   border-color: #ef4444;
   color: #ef4444 !important;
 }
+
 body.dark-mode .sch-card-btn-monitor {
   background: #1e1e1e;
   border-color: #475569;
   color: #cbd5e1 !important;
 }
+
 body.dark-mode .sch-card-btn-monitor:hover {
   background: #2a2a2a;
   border-color: #64748b;
   color: #ffffff !important;
 }
+
 body.dark-mode .sch-empty-state,
 body.dark-mode .sch-no-results {
   background: #1e1e1e;
@@ -2314,7 +2475,9 @@ body.dark-mode .sch-no-results {
 }
 
 @media (max-width: 768px) {
-  .q-form-grid-3, .q-form-grid-2 {
+
+  .q-form-grid-3,
+  .q-form-grid-2 {
     grid-template-columns: 1fr !important;
   }
 }
@@ -2332,7 +2495,9 @@ body.dark-mode .sch-no-results {
   margin-bottom: 2px;
 }
 
-.q-form-input, .q-form-select, .q-form-textarea {
+.q-form-input,
+.q-form-select,
+.q-form-textarea {
   border: 1px solid #cbd5e1;
   border-radius: 6px;
   padding: 8px 12px;
@@ -2345,7 +2510,9 @@ body.dark-mode .sch-no-results {
   margin-bottom: 0 !important;
 }
 
-.q-form-input:focus, .q-form-select:focus, .q-form-textarea:focus {
+.q-form-input:focus,
+.q-form-select:focus,
+.q-form-textarea:focus {
   border-color: #008037;
   box-shadow: 0 0 0 2px rgba(0, 128, 55, 0.12);
   outline: none;
@@ -2421,5 +2588,114 @@ body.dark-mode .sch-no-results {
   padding-top: 10px;
 }
 
+/* ============= Bulk Question Selection & Delete Bar ============= */
+.questions-bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 16px;
+  margin-bottom: 12px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+}
 
-
+.questions-bulk-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.q-select-all-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+  cursor: pointer;
+  user-select: none;
+  margin: 0;
+}
+
+.q-select-checkbox {
+  width: 17px;
+  height: 17px;
+  accent-color: #008037;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.q-selected-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.q-selected-badge.has-selection {
+  background: #ecfdf5;
+  border-color: #008037;
+  color: #008037;
+}
+
+.q-clear-selection-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.q-clear-selection-btn:hover {
+  border-color: #0f172a;
+  background: #f8fafc;
+}
+
+.btn-bulk-delete-q {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1.5px solid #dc2626;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(220, 38, 38, 0.22);
+  transition: all 0.18s ease;
+}
+
+.btn-bulk-delete-q:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+  transform: translateY(-1px);
+}
+
+.btn-bulk-delete-q:disabled {
+  background: #ffffff;
+  color: #991b1b;
+  border-color: #fca5a5;
+  opacity: 0.72;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.questions-fs-table tbody tr.q-row-selected {
+  background: #ecfdf5 !important;
+}

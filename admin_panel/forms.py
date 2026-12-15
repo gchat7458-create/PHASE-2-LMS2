@@ -1,3 +1,4 @@
+import datetime
 import pandas as pd
 import datetime
 from django import forms
@@ -8,7 +9,7 @@ from django.core.validators import validate_email
 from users.models import User
 from users.utils import send_verification_email_on_commit
 from student.models import StudentProfile
-from college.models import College, Course, Section
+from college.models import College, CollegeFeatureAccess, Course, Section
 from trainer.models import TrainerProfile, TrainerSkill
 from material.models import Domain, SubDomain
 from tpo.models import TpoProfile
@@ -29,6 +30,28 @@ class BootstrapFormMixin:
 
 
 
+def year_of_passing_choices():
+    """Return dropdown choices for Year of Passing (batch_year) starting from 2026."""
+    cur = max(2026, datetime.date.today().year)
+    return [(y, str(y)) for y in range(2026, cur + 6)]
+
+
+def parse_year_of_passing(row):
+    """Parse optional `year_of_passing` or `batch_year` from an imported Excel row."""
+    raw = row.get('year_of_passing')
+    if raw is None or (isinstance(raw, float) and pd.isna(raw)) or str(raw).strip() == '':
+        raw = row.get('batch_year')
+    if raw is None or (isinstance(raw, float) and pd.isna(raw)) or str(raw).strip() == '':
+        return max(2026, datetime.date.today().year)
+    try:
+        yop = int(float(str(raw).strip()))
+    except (TypeError, ValueError):
+        raise ValidationError("Invalid year_of_passing (expected a 4-digit year, e.g. 2026).")
+    if yop < 2000 or yop > 2100:
+        raise ValidationError("year_of_passing must be between 2000 and 2100.")
+    return yop
+
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Single Student registration with atomic rollback & duplicate-profile check
 # ──────────────────────────────────────────────────────────────────────────────
@@ -39,6 +62,15 @@ class StudentRegistrationForm(BootstrapFormMixin,forms.ModelForm):
     section        = forms.ModelChoiceField(queryset=Section.objects.all())
     semester       = forms.ChoiceField(choices=[(i,i) for i in range(1,13)])
     year           = forms.ChoiceField(choices=[(i,i) for i in range(1,6)])
+    batch_year     = forms.TypedChoiceField(
+        label="Year of Passing",
+        required=False,
+        coerce=int,
+        empty_value=datetime.date.today().year,
+        choices=year_of_passing_choices,
+        initial=datetime.date.today().year,
+        help_text="Year student is graduating (e.g. 2026, 2027)",
+    )
 
     class Meta:
         model  = User
@@ -75,10 +107,20 @@ class StudentRegistrationForm(BootstrapFormMixin,forms.ModelForm):
                 raise ValidationError(
                     "A student with these same details already exists."
                 )
+
+        if college:
+            try:
+                CollegeFeatureAccess.ensure_student_capacity(college)
+            except ValidationError as exc:
+                self.add_error('college', exc)
         return data
 
     def save(self, request, commit=True):
         with transaction.atomic():
+            CollegeFeatureAccess.ensure_student_capacity(
+                self.cleaned_data['college'],
+                lock=True,
+            )
             user = User.objects.create_user(
                 email=self.cleaned_data['email'],
                 password=None,
@@ -95,7 +137,8 @@ class StudentRegistrationForm(BootstrapFormMixin,forms.ModelForm):
                 course=self.cleaned_data['course'],
                 section=self.cleaned_data['section'],
                 semester=self.cleaned_data['semester'],
-                year=self.cleaned_data['year']
+                year=self.cleaned_data['year'],
+                batch_year=self.cleaned_data.get('batch_year') or datetime.date.today().year,
             )
         email_sent = send_verification_email_on_commit(request, user)
         return user, email_sent
@@ -108,7 +151,7 @@ class BulkStudentUploadForm(BootstrapFormMixin,forms.Form):
     excel_file = forms.FileField(
         help_text=(
             "Upload an .xlsx or .xls with columns: "
-            "first_name,email,usn,college,course,section,semester,year,gender,mobile_number"
+            "first_name, email, usn, college, course, section, semester, year, year_of_passing, gender, mobile_number"
         )
     )
     def __init__(self, *args, **kwargs):
@@ -172,9 +215,16 @@ class BulkStudentUploadForm(BootstrapFormMixin,forms.Form):
             email_sent = None
             created_new_user = False
             try:
+                year_of_passing = parse_year_of_passing(row)
                 with transaction.atomic():
-                    if User.objects.filter(email=email).exists():
-                        user = User.objects.get(email=email)
+                    existing_user = User.objects.filter(email=email).first()
+                    CollegeFeatureAccess.ensure_student_capacity(
+                        college,
+                        existing_user=existing_user,
+                        lock=True,
+                    )
+                    if existing_user:
+                        user = existing_user
                     else:
                         user = User.objects.create_user(
                             email=email,
@@ -204,7 +254,8 @@ class BulkStudentUploadForm(BootstrapFormMixin,forms.Form):
                         college=college, course=course,
                         section=section,
                         semester=row.get('semester'),
-                        year=row.get('year')
+                        year=row.get('year'),
+                        batch_year=year_of_passing,
                     )
 
                 if created_new_user:

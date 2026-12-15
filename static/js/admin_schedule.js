@@ -289,6 +289,11 @@ document.addEventListener("DOMContentLoaded", () => {
           <option value="3">3</option>
           <option value="4">4</option>
           <option value="5">5</option>
+          <option value="6">6</option>
+          <option value="7">7</option>
+          <option value="8">8</option>
+          <option value="9">9</option>
+          <option value="10">10</option>
         </select>
       </td>
       <td><select class="grid-college" required><option value="">--College--</option></select></td>
@@ -691,7 +696,7 @@ document.addEventListener("DOMContentLoaded", () => {
         <h2>Edit Session</h2>
         <form id="editForm">
           <label>Date <input type="date" name="date" value="${session.date}" required></label>
-          <label>Slot <input type="number" name="slot_no" value="${session.slot_no}" min="1" max="5" required></label>
+          <label>Slot <input type="number" name="slot_no" value="${session.slot_no}" min="1" max="10" required></label>
           
           <label>College <select name="college_id" id="editCollege"></select></label>
           <label>Course <select name="course_id" id="editCourse"></select></label>

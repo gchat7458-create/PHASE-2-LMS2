@@ -233,6 +233,7 @@ class ScheduleExamForm(forms.ModelForm):
             "allowed_tab_switches",
             "random_question_count",
             "live_exam_monitor",
+            "allow_mobile",
             "monitor_trainers",
             "monitor_tpos",
         ]

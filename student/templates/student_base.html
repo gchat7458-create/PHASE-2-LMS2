@@ -76,6 +76,7 @@
         </a>
       </li>
 
+      {% if not college_features or college_features.enable_exams %}
       <li class="nav-item">
         <a href="{% url 'student_exam_page' %}"
           class="nav-link {% if request.resolver_match.url_name == 'student_exam_page' %}active{% endif %}">
@@ -86,7 +87,9 @@
           <span class="link-text">Assessments</span>
         </a>
       </li>
+      {% endif %}
 
+      {% if not college_features or college_features.enable_practice_tests %}
       <li class="nav-item">
         <a href="{% url 'student_practice_test_page' %}"
           class="nav-link {% if request.resolver_match.url_name == 'student_practice_test_page' %}active{% endif %}">
@@ -97,6 +100,7 @@
           <span class="link-text">Practice Test</span>
         </a>
       </li>
+      {% endif %}
 
       <li class="nav-item">
         <a href="{% url 'student_performance_page' %}"
@@ -109,6 +113,7 @@
         </a>
       </li>
 
+      {% if not college_features or college_features.enable_resumes %}
       <li class="nav-item">
         <a href="{% url 'student_resume_page' %}"
           class="nav-link {% if request.resolver_match.url_name == 'student_resume_page' %}active{% endif %}">
@@ -119,8 +124,10 @@
           <span class="link-text">Resume</span>
         </a>
       </li>
+      {% endif %}
 
-       <li class="nav-item">
+      {% if not college_features or college_features.enable_company_prep %}
+      <li class="nav-item">
         <a href="{% url 'company_prep:company_list' %}"
           class="nav-link {% if request.resolver_match.namespace == 'company_prep' %}active{% endif %}">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
@@ -129,8 +136,10 @@
           </svg>
           <span class="link-text">Company Q's</span>
         </a>
-      </li> 
+      </li>
+      {% endif %}
 
+      {% if not college_features or college_features.enable_materials %}
       <li class="nav-item">
         <a href="{% url 'student_materials_page' %}"
           class="nav-link {% if request.resolver_match.url_name == 'student_materials_page' %}active{% endif %}">
@@ -141,7 +150,9 @@
           <span class="link-text">Materials</span>
         </a>
       </li>
+      {% endif %}
 
+      {% if not college_features or college_features.enable_trainer_sessions %}
       <li class="nav-item">
         <a href="{% url 'student_feedback_page' %}"
           class="nav-link {% if request.resolver_match.url_name == 'student_feedback_page' %}active{% endif %}">
@@ -151,6 +162,7 @@
           <span class="link-text">Feedback</span>
         </a>
       </li>
+      {% endif %}
     </ul>
     <a href="{% url 'student_profile_page' %}" class="sidebar-profile sidebar-profile-bottom {% if request.resolver_match.url_name == 'student_profile_page' or request.resolver_match.url_name == 'student_profile_edit' %}active{% endif %}">
       <div class="profile-avatar">

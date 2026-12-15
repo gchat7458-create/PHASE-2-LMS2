@@ -33,6 +33,11 @@
        data-questions-list-url-template="{% url 'practice_api_list_questions_by_name' '_TEST_TITLE_' %}"
        data-questions-add-url-template="{% url 'practice_api_add_question_by_name' '_TEST_TITLE_' %}"
        data-bulk-upload-url="{% url 'practice_bulk_upload' %}"
+       data-ai-bank-summary="{% url 'admin_ai_bank_summary_api' %}"
+       data-import-ai-questions="/practicetest/admin/practice-tests/_TEST_ID_/import-ai-questions/"
+       data-test-detail-base="/practicetest/admin/practice-tests/"
+       data-test-update-base="/practicetest/admin/practice-tests/"
+       data-test-delete-base="/practicetest/admin/practice-tests/"
        data-schedule-detail-base="/practicetest/admin/practice-tests/schedules/"
        data-schedule-update-base="/practicetest/admin/practice-tests/schedules/"
        data-schedule-delete-base="/practicetest/admin/practice-tests/schedules/">
@@ -54,18 +59,46 @@
         </thead>
         <tbody>
           {% for test in tests %}
-          <tr>
-            <td><strong>{{ test.title }}</strong></td>
-            <td>{{ test.domain.domain_name }}</td>
-            <td>{{ test.max_marks }}</td>
-            <td>{{ test.passing_marks }}</td>
-            <td>{{ test.duration_minutes }} mins</td>
+          <tr id="test-row-{{ test.id }}" data-test-id="{{ test.id }}">
+            <td class="col-title"><strong>{{ test.title }}</strong></td>
+            <td class="col-domain">{{ test.domain.domain_name }}</td>
+            <td class="col-max-marks">{{ test.max_marks }}</td>
+            <td class="col-passing-marks">{{ test.passing_marks }}</td>
+            <td class="col-duration">{{ test.duration_minutes }} mins</td>
             <td>
               <div class="action-group">
                 <button type="button"
                         class="action-btn edit select-test-btn"
-                        data-test-title="{{ test.title|escape }}">
+                        data-id="{{ test.id }}"
+                        data-test-title="{{ test.title|escape }}"
+                        data-domain="{{ test.domain.domain_name|escape }}">
                   Manage Questions
+                </button>
+                <button type="button"
+                        class="action-btn ai-btn btn-ai-questions"
+                        data-id="{{ test.id }}"
+                        data-title="{{ test.title|escape }}"
+                        data-domain="{{ test.domain.domain_name|escape }}"
+                        title="Generate questions using AI"
+                        style="background: linear-gradient(135deg, #008037 0%, #00a847 100%); color: #fff; font-weight: 600; border: none;">
+                  ✨ AI Questions
+                </button>
+                <button type="button"
+                        class="action-btn edit btn-edit-test"
+                        data-id="{{ test.id }}"
+                        data-title="{{ test.title|escape }}"
+                        data-domain-id="{{ test.domain.id }}"
+                        data-domain-name="{{ test.domain.domain_name|escape }}"
+                        data-max-marks="{{ test.max_marks }}"
+                        data-passing-marks="{{ test.passing_marks }}"
+                        data-duration="{{ test.duration_minutes }}">
+                  Edit
+                </button>
+                <button type="button"
+                        class="action-btn delete btn-delete-test"
+                        data-id="{{ test.id }}"
+                        data-title="{{ test.title|escape }}">
+                  Delete
                 </button>
               </div>
             </td>
@@ -128,9 +161,41 @@
 
   <!-- SECTION: Questions -->
   <div class="section" id="questions-section" hidden>
-    <div class="panel-header">
-      <h2 id="q-title">Questions</h2>
-      <div class="muted" id="q-subtitle"></div>
+    <div class="panel-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+      <div>
+        <h2 id="q-title">Questions</h2>
+        <div class="muted" id="q-subtitle"></div>
+      </div>
+      <div>
+        <button type="button" class="action-btn ai-btn btn-ai-questions" id="panel-ai-generator-btn"
+                style="background: linear-gradient(135deg, #008037 0%, #00a847 100%); color: #fff; font-weight: 700; border: none; padding: 10px 20px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,128,55,0.25); display:inline-flex; align-items:center; gap:8px;">
+          ✨ Generate AI Questions
+        </button>
+      </div>
+    </div>
+
+    <!-- AI Question Generator Banner -->
+    <div class="card mb-4" style="border: 1.5px solid rgba(0, 128, 55, 0.25); background: linear-gradient(135deg, rgba(0, 128, 55, 0.05) 0%, rgba(99, 102, 241, 0.04) 100%); border-radius: 12px; padding: 18px 22px; margin-bottom: 20px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px;">
+        <div style="display:flex; align-items:center; gap:14px;">
+          <div style="background: linear-gradient(135deg, #008037 0%, #00a847 100%); color:#fff; width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:22px; box-shadow:0 3px 10px rgba(0,128,55,0.25); flex-shrink:0;">
+            ✨
+          </div>
+          <div>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <h3 style="margin:0; font-size:1.15rem; font-weight:700; color:var(--text-main, #1e293b);">AI Question Generator</h3>
+              <span style="background:#dcfce7; color:#15803d; font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px;">GPT-4o Synthesis</span>
+            </div>
+            <p style="margin:4px 0 0; font-size:0.875rem; color:#64748b;">
+              Dynamically synthesize questions by difficulty (Easy, Medium, Hard). Preview, regenerate, and approve before adding to this practice test.
+            </p>
+          </div>
+        </div>
+        <button type="button" class="add-btn btn-ai-questions" id="banner-ai-generator-btn"
+                style="background: linear-gradient(135deg, #008037 0%, #00a847 100%); color: #fff; font-weight: 700; border: none; padding: 10px 22px; border-radius: 10px; box-shadow: 0 3px 10px rgba(0,128,55,0.3); display:inline-flex; align-items:center; gap:8px; cursor:pointer;">
+          ✨ Generate AI Questions
+        </button>
+      </div>
     </div>
 
     <div class="grid-two">
@@ -389,6 +454,55 @@
   </div>
 </div>
 
+<!-- Edit Practice Test Modal -->
+<div class="modal" id="editPracticeTestModal" hidden>
+  <div class="modal-content">
+    <button class="close-modal" data-close>&times;</button>
+    <h3>Edit Practice Test</h3>
+    <form id="edit-practice-test-form" method="post" class="schedule-form">
+      {% csrf_token %}
+      <input type="hidden" name="test_id" id="edit-test-id" />
+
+      <div class="schedule-grid">
+        <div class="schedule-field full">
+          <label for="edit-test-title" class="schedule-label">Title</label>
+          <input type="text" name="title" id="edit-test-title" required />
+        </div>
+
+        <div class="schedule-field full">
+          <label for="edit-test-domain" class="schedule-label">Domain</label>
+          <select name="domain" id="edit-test-domain" required>
+            <option value="">-- Select Domain --</option>
+            {% for d in domains %}
+              <option value="{{ d.id }}">{{ d.domain_name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="schedule-field">
+          <label for="edit-test-max-marks" class="schedule-label">Max Marks</label>
+          <input type="number" step="0.5" name="max_marks" id="edit-test-max-marks" required />
+        </div>
+
+        <div class="schedule-field">
+          <label for="edit-test-passing-marks" class="schedule-label">Passing Marks</label>
+          <input type="number" step="0.5" name="passing_marks" id="edit-test-passing-marks" required />
+        </div>
+
+        <div class="schedule-field full">
+          <label for="edit-test-duration" class="schedule-label">Duration (Minutes)</label>
+          <input type="number" name="duration_minutes" id="edit-test-duration" min="1" required />
+        </div>
+      </div>
+
+      <div class="actions mt-3">
+        <button type="submit" class="add-btn">Save Changes</button>
+        <button type="button" class="action-btn delete" data-close>Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- Edit/Reschedule Modal -->
 <div class="modal" id="scheduleEditModal" hidden>
   <div class="modal-content">
@@ -450,6 +564,14 @@
   </div>
 </div>
 
+<!-- AI Question Generator Modal -->
+<div class="modal" id="aiQuestionModal" hidden>
+  <div class="modal-content" style="max-width: 820px; width: 95%; max-height: 92vh; overflow-y: auto; border-radius: 16px; padding: 24px; font-family: 'Century Gothic', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+    <button class="close-modal" data-close>&times;</button>
+    <div id="ai-modal-view-container"></div>
+  </div>
+</div>
+
 <div class="modal-backdrop" id="modalBackdrop" hidden></div>
 
 <!-- Modal (format help) -->
@@ -474,6 +596,6 @@
 {% endblock %}
 
 {% block extra_scripts %}
-<script src="{% static 'js/admin_practice_test.js' %}" defer></script>
+<script src="{% static 'js/admin_practice_test.js' %}?v=2.1" defer></script>
 {% endblock %}
 

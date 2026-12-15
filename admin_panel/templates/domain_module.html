@@ -103,14 +103,28 @@
           <tbody id="domainBody">
             {% for domain in domains %}
               <tr id="domain-row-{{ domain.id }}">
-                <td data-label="Name" class="td-name font-semibold">{{ domain.domain_name }}</td>
+                <td data-label="Name" class="td-name font-semibold">
+                  {{ domain.domain_name }}
+                  {% if domain.college %}
+                    <span style="font-size: 0.7rem; background: #dcfce7; color: #15803d; padding: 2px 6px; border-radius: 4px; font-weight: 700; margin-left: 6px;">{{ domain.college.name }}</span>
+                  {% else %}
+                    <span style="font-size: 0.7rem; background: #f1f5f9; color: #64748b; padding: 2px 6px; border-radius: 4px; font-weight: 600; margin-left: 6px;">Global</span>
+                  {% endif %}
+                </td>
                 <td class="table-actions" data-label="Actions">
-                  <button class="btn-edit edit-domain-btn" data-id="{{ domain.id }}" data-name="{{ domain.domain_name }}" title="Edit">
+                  {% if request.user.role == 'admin' or domain.college == user_college %}
+                  <button class="btn-edit edit-domain-btn" data-id="{{ domain.id }}" data-name="{{ domain.domain_name }}" data-college-id="{{ domain.college.id|default:'' }}" title="Edit">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
                   </button>
                   <button class="btn-delete delete-domain-btn" data-id="{{ domain.id }}" title="Delete">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                   </button>
+                  {% else %}
+                  <span style="font-size: 0.72rem; background: #f8fafc; border: 1px solid #e2e8f0; color: #64748b; padding: 3px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;" title="System global domains cannot be edited or deleted by college admins.">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                    System
+                  </span>
+                  {% endif %}
                 </td>
               </tr>
             {% endfor %}
@@ -150,17 +164,32 @@
             {% for sub in subdomains %}
               <tr id="subdomain-row-{{ sub.id }}">
                 <td data-label="Domain"><span class="badge badge-domain">{{ sub.domain.domain_name }}</span></td>
-                <td data-label="Subdomain" class="td-name font-semibold">{{ sub.subdomain_name }}</td>
+                <td data-label="Subdomain" class="td-name font-semibold">
+                  {{ sub.subdomain_name }}
+                  {% if sub.college %}
+                    <span style="font-size: 0.7rem; background: #dcfce7; color: #15803d; padding: 2px 6px; border-radius: 4px; font-weight: 700; margin-left: 6px;">{{ sub.college.name }}</span>
+                  {% else %}
+                    <span style="font-size: 0.7rem; background: #f1f5f9; color: #64748b; padding: 2px 6px; border-radius: 4px; font-weight: 600; margin-left: 6px;">Global</span>
+                  {% endif %}
+                </td>
                 <td class="table-actions" data-label="Actions">
+                  {% if request.user.role == 'admin' or sub.college == user_college %}
                   <button class="btn-edit edit-sub-btn"
                       data-id="{{ sub.id }}"
                       data-domain-id="{{ sub.domain.id }}"
-                      data-name="{{ sub.subdomain_name }}" title="Edit">
+                      data-name="{{ sub.subdomain_name }}"
+                      data-college-id="{{ sub.college.id|default:'' }}" title="Edit">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
                   </button>
                   <button class="btn-delete delete-subdomain-btn" data-id="{{ sub.id }}" title="Delete">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                   </button>
+                  {% else %}
+                  <span style="font-size: 0.72rem; background: #f8fafc; border: 1px solid #e2e8f0; color: #64748b; padding: 3px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;" title="System global subdomains cannot be edited or deleted by college admins.">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                    System
+                  </span>
+                  {% endif %}
                 </td>
               </tr>
             {% endfor %}
@@ -208,18 +237,33 @@
               <tr id="module-row-{{ mod.id }}">
                 <td data-label="Domain"><span class="badge badge-domain">{{ mod.domain.domain_name }}</span></td>
                 <td data-label="Subdomain"><span class="badge badge-subdomain">{% if mod.subdomain %}{{ mod.subdomain.subdomain_name }}{% else %}-{% endif %}</span></td>
-                <td data-label="Module" class="td-name font-semibold">{{ mod.module_name }}</td>
+                <td data-label="Module" class="td-name font-semibold">
+                  {{ mod.module_name }}
+                  {% if mod.college %}
+                    <span style="font-size: 0.7rem; background: #dcfce7; color: #15803d; padding: 2px 6px; border-radius: 4px; font-weight: 700; margin-left: 6px;">{{ mod.college.name }}</span>
+                  {% else %}
+                    <span style="font-size: 0.7rem; background: #f1f5f9; color: #64748b; padding: 2px 6px; border-radius: 4px; font-weight: 600; margin-left: 6px;">Global</span>
+                  {% endif %}
+                </td>
                 <td class="table-actions" data-label="Actions">
+                  {% if request.user.role == 'admin' or mod.college == user_college %}
                   <button class="btn-edit edit-module-btn"
                       data-id="{{ mod.id }}"
                       data-domain-id="{{ mod.domain.id }}"
                       data-sub-id="{% if mod.subdomain %}{{ mod.subdomain.id }}{% endif %}"
-                      data-name="{{ mod.module_name }}" title="Edit">
+                      data-name="{{ mod.module_name }}"
+                      data-college-id="{{ mod.college.id|default:'' }}" title="Edit">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
                   </button>
                   <button class="btn-delete delete-module-btn" data-id="{{ mod.id }}" title="Delete">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                   </button>
+                  {% else %}
+                  <span style="font-size: 0.72rem; background: #f8fafc; border: 1px solid #e2e8f0; color: #64748b; padding: 3px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px;" title="System global modules cannot be edited or deleted by college admins.">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                    System
+                  </span>
+                  {% endif %}
                 </td>
               </tr>
             {% endfor %}
@@ -241,6 +285,17 @@
       <label for="domainName">Name</label>
       <input type="text" id="domainName" required placeholder="Enter domain name">
     </div>
+    {% if request.user.role == 'admin' %}
+    <div class="form-group">
+      <label for="domainCollegeSelect">Target Scope</label>
+      <select id="domainCollegeSelect" class="form-select">
+        <option value="">Global (All Institutions)</option>
+        {% for col in all_colleges %}
+          <option value="{{ col.id }}">{{ col.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
     <div class="modal-actions">
       <button type="submit" class="btn btn-save">Save Domain</button>
     </div>
@@ -264,6 +319,17 @@
       <label for="subName">Subdomain Name</label>
       <input type="text" id="subName" required placeholder="Enter subdomain name">
     </div>
+    {% if request.user.role == 'admin' %}
+    <div class="form-group">
+      <label for="subCollegeSelect">Target Scope</label>
+      <select id="subCollegeSelect" class="form-select">
+        <option value="">Inherit Domain Scope / Global</option>
+        {% for col in all_colleges %}
+          <option value="{{ col.id }}">{{ col.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
     <div class="modal-actions">
       <button type="submit" class="btn btn-save">Save Subdomain</button>
     </div>
@@ -293,6 +359,17 @@
       <label for="moduleNameInput">Module Name</label>
       <input type="text" id="moduleNameInput" required placeholder="Enter module name">
     </div>
+    {% if request.user.role == 'admin' %}
+    <div class="form-group">
+      <label for="moduleCollegeSelect">Target Scope</label>
+      <select id="moduleCollegeSelect" class="form-select">
+        <option value="">Inherit Domain Scope / Global</option>
+        {% for col in all_colleges %}
+          <option value="{{ col.id }}">{{ col.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
     <div class="modal-actions">
       <button type="submit" class="btn btn-save">Save Module</button>
     </div>

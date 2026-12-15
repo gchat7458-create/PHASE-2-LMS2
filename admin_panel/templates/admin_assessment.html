@@ -14,7 +14,7 @@
                  object-src 'none'; base-uri 'self'; form-action 'self';">
   <!-- CSRF token for JS fetch -->
   <meta name="csrf-token" content="{{ csrf_token }}">
-  <link rel="stylesheet" href="{% static 'css/admin_assessment.css' %}?v=20261029-7">
+  <link rel="stylesheet" href="{% static 'css/admin_assessment.css' %}?v=20261210-1">
 {% endblock %}
 
 {% block content %}
@@ -30,6 +30,7 @@
        data-add-question="{% url 'admin_add_question' '00000000-0000-0000-0000-000000000000' %}"
        data-update-question="{% url 'admin_update_question' '00000000-0000-0000-0000-000000000000' 1 %}"
        data-delete-question="{% url 'admin_delete_question' '00000000-0000-0000-0000-000000000000' 1 %}"
+       data-bulk-delete-questions="{% url 'admin_bulk_delete_questions' '00000000-0000-0000-0000-000000000000' %}"
        data-schedule-exam="{% url 'admin_schedule_exam' '00000000-0000-0000-0000-000000000000' %}"
        data-list-scheduled-exams="{% url 'admin_list_scheduled_exams' %}"
        data-update-schedule="{% url 'admin_update_schedule' '00000000-0000-0000-0000-000000000000' %}"
@@ -37,6 +38,9 @@
        data-dropdowns-url="{% url 'admin_dropdown_data' %}"
        data-download-exam-paper="{% url 'admin_download_exam_paper' '00000000-0000-0000-0000-000000000000' %}"
         data-bulk-upload="{% url 'admin_bulk_upload_questions' '00000000-0000-0000-0000-000000000000' %}"
+        data-import-ai-questions="{% url 'admin_import_ai_questions_to_exam' '00000000-0000-0000-0000-000000000000' %}"
+        data-ai-bank-summary="{% url 'admin_ai_bank_summary_api' %}"
+        data-enable-compiler="{% if not college_features or college_features.enable_compiler %}true{% else %}false{% endif %}"
         data-view-submissions="{% url 'admin_exam_submissions' '00000000-0000-0000-0000-000000000000' %}"
         data-allow-retake="{% url 'allow_exam_retake' 1 %}"
         data-remove-attempt="{% url 'remove_student_exam_attempt' 1 %}">
@@ -51,6 +55,10 @@
 {% endblock %}
 
 {% block extra_scripts %}
+<<<<<<< Updated upstream
  <script src="{% static 'js/admin_assessment.js' %}?v=20261205-1" nonce="{{ request.csp_nonce }}" defer></script>
+=======
+ <script src="{% static 'js/admin_assessment.js' %}?v=20261210-1" nonce="{{ request.csp_nonce }}" defer></script>
+>>>>>>> Stashed changes
 
 {% endblock %}

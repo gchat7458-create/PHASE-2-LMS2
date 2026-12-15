@@ -8,7 +8,7 @@ from django.http import JsonResponse, FileResponse, Http404
 from django.views.decorators.http import require_POST
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.db import IntegrityError
-from django.db.models import F
+from django.db.models import F, Q
 from django.utils import timezone
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from college.models import College, Course, Section 
@@ -36,7 +36,7 @@ ALLOWED_VIDEO_MIMES = ['video/mp4', 'video/quicktime', 'video/x-msvideo', 'video
 
 
 def is_admin(user):
-    return user.is_authenticated and getattr(user, 'role', '') == 'admin'
+    return user.is_authenticated and getattr(user, 'role', '') in ('admin', 'college_admin')
 
 
 def is_student(user):
@@ -45,19 +45,54 @@ def is_student(user):
 
 # ---------------- ADMIN: Domains / Subdomains / Modules ----------------
 
+def _check_domain_perm(request, obj=None):
+    """
+    Check if the user has access to create/manage domains and modules.
+    If obj is provided, verifies edit/delete permissions (cannot tamper with global or other colleges).
+    """
+    if request.user.role == 'admin':
+        return None, None
+    from college.permissions import get_user_college, get_user_feature_access
+    college = get_user_college(request.user)
+    if not college:
+        return JsonResponse({'status': 'error', 'message': 'No client college associated with your account.'}, status=403), None
+    features = get_user_feature_access(request.user)
+    if not features or not getattr(features, 'enable_materials', True) or not getattr(features, 'is_active', True) or getattr(features, 'is_expired', False):
+        return JsonResponse({'status': 'error', 'message': 'Domain & Module management access has not been granted to your institution.'}, status=403), None
+    if obj is not None:
+        if getattr(obj, 'college', None) is None:
+            return JsonResponse({'status': 'error', 'message': 'System global items cannot be edited or deleted by college admins.'}, status=403), None
+        if obj.college != college:
+            return JsonResponse({'status': 'error', 'message': 'Unauthorized access to another college\'s item.'}, status=403), None
+    return None, college
+
+
 @login_required
 @user_passes_test(is_admin)
 @require_POST
 def add_domain(request):
     try:
+        err, college = _check_domain_perm(request)
+        if err:
+            return err
         data = json.loads(request.body)
-        form = DomainForm(data)
+        target_college = college
+        if request.user.role == 'admin':
+            col_id = data.get('college') or data.get('college_id')
+            if col_id:
+                from college.models import College
+                target_college = College.objects.filter(id=col_id).first()
+            else:
+                target_college = None
+        form = DomainForm(data, college=target_college)
         if form.is_valid():
             try:
+                if target_college:
+                    form.instance.college = target_college
                 domain = form.save()
             except IntegrityError:
                 return JsonResponse({'status': 'error', 'message': 'That domain already exists.'}, status=400)
-            return JsonResponse({'status': 'success', 'message': 'Domain added successfully.', 'domain': {'id': str(domain.id), 'name': domain.domain_name}})
+            return JsonResponse({'status': 'success', 'message': 'Domain added successfully.', 'domain': {'id': str(domain.id), 'name': domain.domain_name, 'college': domain.college.name if domain.college else 'Global'}})
         else:
             message = '; '.join(str(err) for errors in form.errors.values() for err in errors)
             return JsonResponse({'status': 'error', 'message': message}, status=400)
@@ -71,11 +106,24 @@ def add_domain(request):
 @require_POST
 def update_domain(request, domain_id):
     try:
-        data = json.loads(request.body)
         domain = get_object_or_404(Domain, id=domain_id)
-        form = DomainForm(data, instance=domain)
+        err, college = _check_domain_perm(request, domain)
+        if err:
+            return err
+        data = json.loads(request.body)
+        target_college = domain.college
+        if request.user.role == 'admin' and 'college' in data:
+            col_id = data.get('college')
+            if col_id:
+                from college.models import College
+                target_college = College.objects.filter(id=col_id).first()
+            else:
+                target_college = None
+        form = DomainForm(data, instance=domain, college=target_college)
         if form.is_valid():
             try:
+                if request.user.role == 'admin' and 'college' in data:
+                    form.instance.college = target_college
                 form.save()
             except IntegrityError:
                 return JsonResponse({'status': 'error', 'message': 'That domain name is already in use.'}, status=400)
@@ -94,6 +142,9 @@ def update_domain(request, domain_id):
 def delete_domain(request, domain_id):
     try:
         domain = get_object_or_404(Domain, id=domain_id)
+        err, college = _check_domain_perm(request, domain)
+        if err:
+            return err
         domain.delete()
         return JsonResponse({'status': 'success', 'message': 'Domain deleted successfully.'})
     except Exception:
@@ -106,14 +157,29 @@ def delete_domain(request, domain_id):
 @require_POST
 def add_subdomain(request):
     try:
+        err, college = _check_domain_perm(request)
+        if err:
+            return err
         data = json.loads(request.body)
-        form = SubDomainForm(data)
+        target_college = college
+        if request.user.role == 'admin':
+            col_id = data.get('college') or data.get('college_id')
+            if col_id:
+                from college.models import College
+                target_college = College.objects.filter(id=col_id).first()
+            else:
+                dom_id = data.get('domain')
+                dom_obj = Domain.objects.filter(id=dom_id).first() if dom_id else None
+                target_college = dom_obj.college if dom_obj else None
+        form = SubDomainForm(data, college=target_college)
         if form.is_valid():
             try:
+                if target_college:
+                    form.instance.college = target_college
                 subdomain = form.save()
             except IntegrityError:
                 return JsonResponse({'status': 'error', 'message': 'That subdomain already exists for the selected domain.'}, status=400)
-            return JsonResponse({'status': 'success', 'message': 'Subdomain added successfully.', 'subdomain': {'id': str(subdomain.id), 'name': subdomain.subdomain_name, 'domain': subdomain.domain.domain_name}})
+            return JsonResponse({'status': 'success', 'message': 'Subdomain added successfully.', 'subdomain': {'id': str(subdomain.id), 'name': subdomain.subdomain_name, 'domain': subdomain.domain.domain_name, 'college': subdomain.college.name if subdomain.college else 'Global'}})
         else:
             message = '; '.join(err for errors in form.errors.values() for err in errors)
             return JsonResponse({'status': 'error', 'message': message}, status=400)
@@ -127,11 +193,24 @@ def add_subdomain(request):
 @require_POST
 def update_subdomain(request, subdomain_id):
     try:
-        data = json.loads(request.body)
         sub = get_object_or_404(SubDomain, id=subdomain_id)
-        form = SubDomainForm(data, instance=sub)
+        err, college = _check_domain_perm(request, sub)
+        if err:
+            return err
+        data = json.loads(request.body)
+        target_college = sub.college
+        if request.user.role == 'admin' and 'college' in data:
+            col_id = data.get('college')
+            if col_id:
+                from college.models import College
+                target_college = College.objects.filter(id=col_id).first()
+            else:
+                target_college = None
+        form = SubDomainForm(data, instance=sub, college=target_college)
         if form.is_valid():
             try:
+                if request.user.role == 'admin' and 'college' in data:
+                    form.instance.college = target_college
                 form.save()
             except IntegrityError:
                 return JsonResponse({'status': 'error', 'message': 'That subdomain already exists for the selected domain.'}, status=400)
@@ -152,6 +231,9 @@ def delete_subdomain(request):
         data = json.loads(request.body)
         sub_id = data.get('id')
         sub = get_object_or_404(SubDomain, id=sub_id)
+        err, college = _check_domain_perm(request, sub)
+        if err:
+            return err
         sub.delete()
         return JsonResponse({'status': 'success', 'message': 'Subdomain deleted'})
     except SubDomain.DoesNotExist:
@@ -166,14 +248,29 @@ def delete_subdomain(request):
 @require_POST
 def add_module(request):
     try:
+        err, college = _check_domain_perm(request)
+        if err:
+            return err
         data = json.loads(request.body)
-        form = ModuleForm(data)
+        target_college = college
+        if request.user.role == 'admin':
+            col_id = data.get('college') or data.get('college_id')
+            if col_id:
+                from college.models import College
+                target_college = College.objects.filter(id=col_id).first()
+            else:
+                dom_id = data.get('domain')
+                dom_obj = Domain.objects.filter(id=dom_id).first() if dom_id else None
+                target_college = dom_obj.college if dom_obj else None
+        form = ModuleForm(data, college=target_college)
         if form.is_valid():
             try:
+                if target_college:
+                    form.instance.college = target_college
                 module = form.save()
             except IntegrityError:
                 return JsonResponse({'status': 'error', 'message': 'That module already exists for the selected domain and subdomain.'}, status=400)
-            return JsonResponse({'status': 'success', 'message': 'Module added successfully.', 'module': {'id': str(module.id), 'name': module.module_name}})
+            return JsonResponse({'status': 'success', 'message': 'Module added successfully.', 'module': {'id': str(module.id), 'name': module.module_name, 'college': module.college.name if module.college else 'Global'}})
         else:
             message = '; '.join(err for errors in form.errors.values() for err in errors)
             return JsonResponse({'status': 'error', 'message': message}, status=400)
@@ -187,11 +284,24 @@ def add_module(request):
 @require_POST
 def update_module(request, module_id):
     try:
-        data = json.loads(request.body)
         module = get_object_or_404(Module, id=module_id)
-        form = ModuleForm(data, instance=module)
+        err, college = _check_domain_perm(request, module)
+        if err:
+            return err
+        data = json.loads(request.body)
+        target_college = module.college
+        if request.user.role == 'admin' and 'college' in data:
+            col_id = data.get('college')
+            if col_id:
+                from college.models import College
+                target_college = College.objects.filter(id=col_id).first()
+            else:
+                target_college = None
+        form = ModuleForm(data, instance=module, college=target_college)
         if form.is_valid():
             try:
+                if request.user.role == 'admin' and 'college' in data:
+                    form.instance.college = target_college
                 form.save()
             except IntegrityError:
                 return JsonResponse({'status': 'error', 'message': 'That module already exists for the selected domain and subdomain.'}, status=400)
@@ -210,6 +320,9 @@ def update_module(request, module_id):
 def delete_module(request, module_id):
     try:
         module = get_object_or_404(Module, id=module_id)
+        err, college = _check_domain_perm(request, module)
+        if err:
+            return err
         module.delete()
         return JsonResponse({'status': 'success', 'message': 'Module deleted successfully'})
     except Exception:
@@ -226,8 +339,15 @@ def admin_get_domains(request):
     Returns list of domains as: [{'id': '<uuid>', 'name': 'Domain Name'}, ...]
     """
     try:
-        domains = Domain.objects.all().annotate(name=F('domain_name')).values('id', 'name')
-        # convert UUID to str
+        qs = Domain.objects.all()
+        if request.user.role in ('college_admin', 'faculty'):
+            from college.permissions import get_user_college
+            user_college = get_user_college(request.user)
+            if user_college:
+                qs = qs.filter(Q(college=user_college) | Q(college__isnull=True))
+            else:
+                qs = qs.filter(college__isnull=True)
+        domains = qs.annotate(name=F('domain_name')).values('id', 'name')
         res = [{'id': str(d['id']), 'name': d['name']} for d in domains]
         return JsonResponse(res, safe=False)
     except Exception:
@@ -240,7 +360,15 @@ def admin_get_domains(request):
 def admin_get_modules(request):
     domain_id = request.GET.get("domain_id")
     try:
-        modules = Module.objects.filter(domain_id=domain_id).annotate(name=F('module_name')).values('id', 'name')
+        qs = Module.objects.filter(domain_id=domain_id)
+        if request.user.role in ('college_admin', 'faculty'):
+            from college.permissions import get_user_college
+            user_college = get_user_college(request.user)
+            if user_college:
+                qs = qs.filter(Q(college=user_college) | Q(college__isnull=True))
+            else:
+                qs = qs.filter(college__isnull=True)
+        modules = qs.annotate(name=F('module_name')).values('id', 'name')
         res = [{'id': str(m['id']), 'name': m['name']} for m in modules]
         return JsonResponse(res, safe=False)
     except Exception:
@@ -263,8 +391,15 @@ def get_subdomains_by_domain(request, domain_id=None):
         return JsonResponse([], safe=False)
 
     try:
-        qs = SubDomain.objects.filter(domain_id=domain_id).values('id', 'subdomain_name')
-        data = [{'id': str(x['id']), 'subdomain_name': x['subdomain_name']} for x in qs]
+        qs = SubDomain.objects.filter(domain_id=domain_id)
+        if request.user.role in ('college_admin', 'faculty'):
+            from college.permissions import get_user_college
+            user_college = get_user_college(request.user)
+            if user_college:
+                qs = qs.filter(Q(college=user_college) | Q(college__isnull=True))
+            else:
+                qs = qs.filter(college__isnull=True)
+        data = [{'id': str(x['id']), 'subdomain_name': x['subdomain_name']} for x in qs.values('id', 'subdomain_name')]
         return JsonResponse(data, safe=False)
     except Exception:
         logger.exception("get_subdomains_by_domain")

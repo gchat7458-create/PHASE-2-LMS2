@@ -30,6 +30,11 @@ urlpatterns = [
     path("admin/practice-tests/", views.admin_practice_test_page, name="admin_practice_test_page"),
     path("admin-panel/practice-test/", views.admin_practice_test_page, name="admin_practice_test"),
 
+    # Practice Test CRUD (Edit / Delete)
+    path('admin/practice-tests/<uuid:test_id>/detail/', views.admin_practice_test_detail, name='admin_practice_test_detail'),
+    path('admin/practice-tests/<uuid:test_id>/update/', views.admin_practice_test_update, name='admin_practice_test_update'),
+    path('admin/practice-tests/<uuid:test_id>/delete/', views.admin_practice_test_delete, name='admin_practice_test_delete'),
+    path('admin/practice-tests/<uuid:test_id>/import-ai-questions/', views.admin_import_ai_questions_to_practice_test, name='admin_import_ai_questions_to_practice_test'),
 
     path('admin/practice-tests/schedules/<uuid:schedule_id>/', views.admin_schedule_detail, name='admin_schedule_detail'),
     path('admin/practice-tests/schedules/<uuid:schedule_id>/update/', views.admin_schedule_update, name='admin_schedule_update'),

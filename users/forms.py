@@ -84,6 +84,18 @@ class CustomSetPasswordForm(SetPasswordForm):
 
         return password
 
+    def save(self, commit=True):
+        user = super().save(commit=commit)
+        if commit:
+            from users.utils import record_user_activity
+            record_user_activity(
+                user=user,
+                action='set_password',
+                status='success',
+                details='Password set and confirmed',
+            )
+        return user
+
 
 def get_passout_year_choices(years_ahead=6):
     """
@@ -280,12 +292,24 @@ class StudentRegistrationForm(forms.Form):
             ).exists():
                 raise forms.ValidationError("The selected section is not available for this course in the selected college.")
 
+        if college:
+            from college.models import CollegeFeatureAccess
+            try:
+                CollegeFeatureAccess.ensure_student_capacity(college)
+            except forms.ValidationError as exc:
+                self.add_error('college', exc)
+
         return cleaned_data
 
     def save(self):
+        from college.models import CollegeFeatureAccess
         from student.models import StudentProfile
 
         with transaction.atomic():
+            CollegeFeatureAccess.ensure_student_capacity(
+                self.cleaned_data['college'],
+                lock=True,
+            )
             user = User.objects.create_user(
                 email=self.cleaned_data['email'],
                 first_name=self.cleaned_data['first_name'],

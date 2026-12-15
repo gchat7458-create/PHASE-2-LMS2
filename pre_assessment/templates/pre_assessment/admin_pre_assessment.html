@@ -742,6 +742,35 @@
       color: #ffffff;
       border-color: #ef4444;
     }
+    .pre-switch {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+    .pre-switch input { opacity: 0; width: 0; height: 0; }
+    .pre-slider {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background-color: #cbd5e1;
+      transition: .25s;
+      border-radius: 24px;
+    }
+    .pre-slider:before {
+      position: absolute;
+      content: "";
+      height: 18px;
+      width: 18px;
+      left: 3px;
+      bottom: 3px;
+      background-color: #ffffff;
+      transition: .25s;
+      border-radius: 50%;
+    }
+    .pre-switch input:checked + .pre-slider { background-color: #008037; }
+    .pre-switch input:checked + .pre-slider:before { transform: translateX(20px); }
   </style>
 {% endblock %}
 
@@ -885,6 +914,22 @@
                 <span style="font-size: 0.82rem; color: #64748b;">times before auto-submitting student exam</span>
               </div>
               <p class="form-hint" style="margin-top: 4px;">Default is 3. System auto-submits candidate test when limit is reached.</p>
+            </div>
+
+            <div class="form-group" style="margin-top: 10px; display: flex; align-items: center; justify-content: space-between; background: #ffffff; padding: 10px 14px; border-radius: 8px; border: 1px solid #cbd5e1; margin-bottom: 0;">
+              <div>
+                <div style="font-weight: 700; font-size: 0.88rem; color: #0b2540;">
+                  <i class="fa-solid fa-mobile-screen-button text-green-700 mr-1"></i> Mobile Phone Access
+                </div>
+                <div style="font-size: 0.74rem; color: #64748b;">Turn on to allow taking this assessment on a mobile phone</div>
+              </div>
+              <div style="display: inline-flex; align-items: center; gap: 8px;">
+                <label class="pre-switch">
+                  <input type="checkbox" id="createAllowMobile">
+                  <span class="pre-slider"></span>
+                </label>
+                <span id="createAllowMobileLabel" style="font-weight: 700; font-size: 0.82rem; color: #64748b; min-width: 24px;">Off</span>
+              </div>
             </div>
 
             <p class="info-note" style="margin-top: 10px; background: #eff6ff; border-left: 4px solid #3b82f6; padding: 10px 12px; border-radius: 6px; font-size: 0.82rem; color: #1e40af; line-height: 1.4;">
@@ -1177,6 +1222,22 @@
               <p class="form-hint" style="margin-top: 4px;">Number of tab switches allowed before the exam auto-submits.</p>
             </div>
 
+            <div class="form-group" style="margin-top: 10px; display: flex; align-items: center; justify-content: space-between; background: #ffffff; padding: 10px 14px; border-radius: 8px; border: 1px solid #cbd5e1; margin-bottom: 0;">
+              <div>
+                <div style="font-weight: 700; font-size: 0.88rem; color: #0b2540;">
+                  <i class="fa-solid fa-mobile-screen-button text-green-700 mr-1"></i> Mobile Phone Access
+                </div>
+                <div style="font-size: 0.74rem; color: #64748b;">Turn on to allow taking this assessment on a mobile phone</div>
+              </div>
+              <div style="display: inline-flex; align-items: center; gap: 8px;">
+                <label class="pre-switch">
+                  <input type="checkbox" id="settingsAllowMobile">
+                  <span class="pre-slider"></span>
+                </label>
+                <span id="settingsAllowMobileLabel" style="font-weight: 700; font-size: 0.82rem; color: #64748b; min-width: 24px;">Off</span>
+              </div>
+            </div>
+
             <div id="settingsScheduleBanner" style="margin-top: 10px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 10px 12px;">
               <div style="display: flex; align-items: center; gap: 6px;">
                 <i class="fa-solid fa-bolt text-green-600"></i>
@@ -1321,6 +1382,9 @@ document.addEventListener('DOMContentLoaded', function() {
       }
 
       const tabLimitBadge = `<span class="badge-tab-limit" title="Maximum ${item.allowed_tab_switches} tab switches allowed before auto-submit"><i class="fa-solid fa-arrow-right-arrow-left"></i> ${item.allowed_tab_switches} Switches</span>`;
+      const phoneBadge = item.allow_mobile
+        ? `<span class="badge" style="background:#dcfce7; color:#008037; border:1px solid #86efac; font-weight:700; margin-left:4px;" title="Mobile phone access enabled"><i class="fa-solid fa-mobile-screen-button mr-1"></i> Phone Allowed</span>`
+        : `<span class="badge" style="background:#f1f5f9; color:#475569; border:1px solid #cbd5e1; font-weight:700; margin-left:4px;" title="Only laptop/desktop allowed"><i class="fa-solid fa-laptop mr-1"></i> Desktop Only</span>`;
 
       // Status badge mapping based on automatic schedule state
       let statusBadgeHtml = '';
@@ -1369,7 +1433,7 @@ document.addEventListener('DOMContentLoaded', function() {
             </div>
           </td>
           <td>${scheduleHtml}</td>
-          <td>${tabLimitBadge}</td>
+          <td>${tabLimitBadge}${phoneBadge}</td>
           <td>
             ${statusBadgeHtml}
           </td>
@@ -2295,6 +2359,11 @@ document.addEventListener('DOMContentLoaded', function() {
     document.getElementById('settingsStartDatetime').value = item.start_datetime || '';
     document.getElementById('settingsEndDatetime').value = item.end_datetime || '';
     document.getElementById('settingsTabSwitches').value = item.allowed_tab_switches || 3;
+    const settingsAllowMobileEl = document.getElementById('settingsAllowMobile');
+    if (settingsAllowMobileEl) {
+      settingsAllowMobileEl.checked = !!item.allow_mobile;
+      updateMobileLabel('settingsAllowMobileLabel', settingsAllowMobileEl.checked);
+    }
     
     const activeCb = document.getElementById('settingsIsActive');
     // If it has a schedule or is_active, ensure checked
@@ -2323,6 +2392,27 @@ document.addEventListener('DOMContentLoaded', function() {
     }
   }
 
+  function updateMobileLabel(labelId, isAllowed) {
+    const label = document.getElementById(labelId);
+    if (label) {
+      label.textContent = isAllowed ? 'On' : 'Off';
+      label.style.color = isAllowed ? '#008037' : '#64748b';
+    }
+  }
+
+  const createAllowMobileCb = document.getElementById('createAllowMobile');
+  if (createAllowMobileCb) {
+    createAllowMobileCb.addEventListener('change', function() {
+      updateMobileLabel('createAllowMobileLabel', this.checked);
+    });
+  }
+  const settingsAllowMobileCb = document.getElementById('settingsAllowMobile');
+  if (settingsAllowMobileCb) {
+    settingsAllowMobileCb.addEventListener('change', function() {
+      updateMobileLabel('settingsAllowMobileLabel', this.checked);
+    });
+  }
+
   // Settings form submission
   document.getElementById('settingsPreForm').addEventListener('submit', async function(e) {
     e.preventDefault();
@@ -2333,6 +2423,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const endDatetime = document.getElementById('settingsEndDatetime').value;
     const allowedTabSwitches = document.getElementById('settingsTabSwitches').value;
     const isActive = document.getElementById('settingsIsActive').checked;
+    const allowMobile = !!(document.getElementById('settingsAllowMobile') && document.getElementById('settingsAllowMobile').checked);
     const registrationFields = getRegistrationConfigFromUI('settings');
 
     if (startDatetime && endDatetime && new Date(startDatetime) >= new Date(endDatetime)) {
@@ -2356,6 +2447,7 @@ document.addEventListener('DOMContentLoaded', function() {
           end_datetime: endDatetime || null,
           allowed_tab_switches: allowedTabSwitches,
           is_active: isActive,
+          allow_mobile: allowMobile,
           registration_fields: registrationFields
         })
       });
@@ -2385,6 +2477,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const startDatetime = document.getElementById('createStartDatetime').value;
     const endDatetime = document.getElementById('createEndDatetime').value;
     const allowedTabSwitches = document.getElementById('createTabSwitches').value;
+    const allowMobile = !!(document.getElementById('createAllowMobile') && document.getElementById('createAllowMobile').checked);
     const registrationFields = getRegistrationConfigFromUI('create');
 
     if (startDatetime && endDatetime && new Date(startDatetime) >= new Date(endDatetime)) {
@@ -2408,6 +2501,7 @@ document.addEventListener('DOMContentLoaded', function() {
           start_datetime: startDatetime || null,
           end_datetime: endDatetime || null,
           allowed_tab_switches: allowedTabSwitches,
+          allow_mobile: allowMobile,
           registration_fields: registrationFields
         })
       });
@@ -2419,6 +2513,11 @@ document.addEventListener('DOMContentLoaded', function() {
         document.getElementById('createStartDatetime').value = '';
         document.getElementById('createEndDatetime').value = '';
         document.getElementById('createTabSwitches').value = '3';
+        const createAllowMobileEl = document.getElementById('createAllowMobile');
+        if (createAllowMobileEl) {
+          createAllowMobileEl.checked = false;
+          updateMobileLabel('createAllowMobileLabel', false);
+        }
         loadPreAssessments();
       } else {
         showToast(data.error || 'Failed to create PRE-Assessment', false);

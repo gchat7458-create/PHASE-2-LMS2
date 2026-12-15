@@ -1,7 +1,8 @@
 # student/views.py
+from college.permissions import feature_required
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.shortcuts import render, redirect
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 from django.db.models import Avg, Count
@@ -21,7 +22,7 @@ from openpyxl.utils import get_column_letter
 from django.db import transaction
 from material.models import Domain, Module, ScheduledMaterial
 from exam.models import (ExamResult, ScheduledExam)
-from student.models import StudentProfile, StudentFeedback, SessionTrainerFeedback
+from student.models import StudentProfile, StudentResume, StudentFeedback, SessionTrainerFeedback
 from admin_panel.models import SessionSchedule
 from student.forms import StudentFeedbackForm, SessionTrainerFeedbackForm, StudentProfileUpdateForm
 from practicetest.models import PracticeResult, ScheduledPracticeTest
@@ -66,16 +67,19 @@ def student_home_page(request):
 
 @login_required
 @user_passes_test(is_student)
+@feature_required('enable_materials', 'Course Materials & Modules')
 def materials_page(request):
     return render(request, 'materials.html')
 
 @login_required
 @user_passes_test(is_student)
+@feature_required('enable_exams', 'Online Exams & Assessments')
 def exam_page(request):
     return render(request, 'exam.html')
 
 @login_required
 @user_passes_test(is_student)
+@feature_required('enable_practice_tests', 'Practice Tests')
 def practice_test_page(request):
     return render(request, 'practice_test.html')
 
@@ -84,14 +88,118 @@ def practice_test_page(request):
 def performance_page(request):
     return render(request, 'student_performance.html')
 
+def _safe_delete_unreferenced_resume_file(storage, file_name):
+    """Delete a resume file from storage only if no profile or saved resume still references it."""
+    if not file_name or not storage:
+        return
+    if StudentResume.objects.filter(resume_file=file_name).exists():
+        return
+    if StudentProfile.objects.filter(resume=file_name).exists():
+        return
+    try:
+        if storage.exists(file_name):
+            storage.delete(file_name)
+    except OSError:
+        pass
+
+
+def _hydrate_resume_data_from_file(resume_field, existing_data):
+    """Return existing_data if non-empty, else parse stored ATS PDF text."""
+    if isinstance(existing_data, dict) and existing_data:
+        return existing_data
+    if not resume_field:
+        return {}
+    try:
+        from student.ats_resume import extract_ats_data_from_pdf
+        with resume_field.open('rb') as fp:
+            pdf_bytes = fp.read()
+        return extract_ats_data_from_pdf(pdf_bytes) or {}
+    except Exception:
+        return {}
+
+
+def _ensure_student_resumes(profile):
+    """Backfill StudentResume from legacy StudentProfile.resume / resume_data if needed."""
+    import os
+    if not profile:
+        return []
+
+    qs = list(StudentResume.objects.filter(student=profile))
+    if not qs and (profile.resume or (isinstance(profile.resume_data, dict) and profile.resume_data)):
+        parsed = _hydrate_resume_data_from_file(profile.resume, profile.resume_data)
+        if parsed and not profile.resume_data:
+            profile.resume_data = parsed
+            profile.save(update_fields=['resume_data'])
+        base_name = os.path.splitext(os.path.basename(profile.resume.name))[0] if profile.resume else ''
+        title = (
+            (parsed.get('resume_title') or '').strip()
+            or (f"{parsed.get('full_name').strip()} - ATS Resume" if parsed.get('full_name') else '')
+            or base_name
+            or 'Saved Resume'
+        )
+        obj = StudentResume.objects.create(
+            student=profile,
+            title=title[:120],
+            resume_file=profile.resume.name if profile.resume else '',
+            resume_data=parsed,
+            is_primary=True,
+        )
+        qs = [obj]
+    return qs
+
+
+def _serialize_student_resume(obj):
+    import os
+    file_url = ''
+    file_name = ''
+    if obj.resume_file:
+        try:
+            file_url = obj.resume_file.url
+            file_name = os.path.basename(obj.resume_file.name)
+        except ValueError:
+            file_url = ''
+            file_name = os.path.basename(obj.resume_file.name)
+    data = _hydrate_resume_data_from_file(obj.resume_file, obj.resume_data)
+    if data and not obj.resume_data:
+        obj.resume_data = data
+        obj.save(update_fields=['resume_data'])
+    if data and 'resume_title' not in data:
+        data = {**data, 'resume_title': obj.title}
+    return {
+        'id': str(obj.id),
+        'title': obj.title,
+        'file_name': file_name,
+        'file_url': file_url,
+        'is_primary': obj.is_primary,
+        'updated_at': obj.updated_at.strftime('%d %b %Y, %I:%M %p') if obj.updated_at else '',
+        'resume_data': data,
+    }
+
+
 @login_required
 @user_passes_test(is_student)
+@feature_required('enable_resumes', 'Resume Builder & Analyzer')
 def resume_page(request):
-    return render(request, 'resume.html')
+    profile = StudentProfile.objects.filter(user=request.user, is_current=True).first()
+    resume_objs = _ensure_student_resumes(profile)
+    saved_resumes = [_serialize_student_resume(r) for r in resume_objs]
+
+    selected = next((r for r in saved_resumes if r['is_primary']), None) or (saved_resumes[0] if saved_resumes else None)
+    resume_data = selected['resume_data'] if selected else (
+        profile.resume_data if (profile and isinstance(profile.resume_data, dict)) else {}
+    )
+    existing_resume_url = selected['file_url'] if selected else ''
+    return render(request, 'resume.html', {
+        'saved_resumes': saved_resumes,
+        'selected_resume_id': selected['id'] if selected else '',
+        'resume_data': resume_data,
+        'existing_resume_url': existing_resume_url,
+        'existing_resume_name': selected['file_name'] if selected else '',
+    })
 
 @login_required
 @user_passes_test(is_student)
-
+@feature_required('enable_trainer_sessions', 'Trainer Scheduling & Reports')
 def feedback_page(request):
     return redirect('give_student_feedback')
 
@@ -408,6 +516,7 @@ def student_dashboard_data(request):
 #--resume---#
 @login_required
 @user_passes_test(is_student)
+@feature_required('enable_resumes', 'Resume Builder & Analyzer')
 def get_uploaded_resumes(request):
     student = StudentProfile.objects.get(user=request.user, is_current=True)
     return JsonResponse({
@@ -440,6 +549,7 @@ def get_materials(request):
 @login_required
 @require_POST
 @user_passes_test(is_student)
+@feature_required('enable_resumes', 'Resume Builder & Analyzer')
 def upload_resume(request):
     resume_file = request.FILES.get('resume')
     if not resume_file:
@@ -453,6 +563,209 @@ def upload_resume(request):
     profile.save()
 
     return JsonResponse({'status': 'success'})
+
+
+@login_required
+@require_POST
+@user_passes_test(is_student)
+@feature_required('enable_resumes', 'Resume Builder & Analyzer')
+def save_resume_draft(request):
+    """Persist structured resume form fields to the selected StudentResume and StudentProfile."""
+    import json
+
+    try:
+        payload = json.loads(request.body or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({'status': 'error', 'message': 'Invalid JSON payload'}, status=400)
+
+    if not isinstance(payload, dict):
+        return JsonResponse({'status': 'error', 'message': 'Invalid payload structure'}, status=400)
+
+    profile = StudentProfile.objects.filter(user=request.user, is_current=True).first()
+    if not profile:
+        return JsonResponse({'status': 'error', 'message': 'StudentProfile not found'}, status=404)
+
+    resume_id = str(payload.get('resume_id') or '').strip()
+    resume_title = str(payload.get('resume_title') or '').strip()
+
+    if resume_id:
+        resume_obj = StudentResume.objects.filter(id=resume_id, student=profile).first()
+        if resume_obj:
+            resume_obj.resume_data = payload
+            if resume_title:
+                resume_obj.title = resume_title[:120]
+            resume_obj.save(update_fields=['resume_data', 'title', 'updated_at'])
+
+    profile.resume_data = payload
+    profile.save(update_fields=['resume_data'])
+    return JsonResponse({'status': 'success'})
+
+
+@login_required
+@user_passes_test(is_student)
+@feature_required('enable_resumes', 'Resume Builder & Analyzer')
+def list_saved_resumes(request):
+    """Return all saved resume versions for the current student."""
+    profile = StudentProfile.objects.filter(user=request.user, is_current=True).first()
+    resume_objs = _ensure_student_resumes(profile)
+    return JsonResponse({'resumes': [_serialize_student_resume(r) for r in resume_objs]})
+
+
+@login_required
+@require_POST
+@user_passes_test(is_student)
+@feature_required('enable_resumes', 'Resume Builder & Analyzer')
+def select_saved_resume(request, resume_id):
+    """Set the chosen StudentResume as active/primary and return its serialized data for editing."""
+    profile = StudentProfile.objects.filter(user=request.user, is_current=True).first()
+    if not profile:
+        return JsonResponse({'status': 'error', 'message': 'StudentProfile not found'}, status=404)
+
+    resume_obj = get_object_or_404(StudentResume, id=resume_id, student=profile)
+    StudentResume.objects.filter(student=profile).exclude(id=resume_obj.id).update(is_primary=False)
+    if not resume_obj.is_primary:
+        resume_obj.is_primary = True
+        resume_obj.save(update_fields=['is_primary', 'updated_at'])
+
+    serialized = _serialize_student_resume(resume_obj)
+    profile.resume_data = serialized['resume_data']
+    if resume_obj.resume_file:
+        profile.resume.name = resume_obj.resume_file.name
+        profile.save(update_fields=['resume', 'resume_data'])
+    else:
+        profile.save(update_fields=['resume_data'])
+
+    return JsonResponse({'status': 'success', 'resume': serialized})
+
+
+@login_required
+@require_POST
+@user_passes_test(is_student)
+@feature_required('enable_resumes', 'Resume Builder & Analyzer')
+def delete_saved_resume(request, resume_id):
+    """Delete a saved resume version and promote the next most recent resume if needed."""
+    profile = StudentProfile.objects.filter(user=request.user, is_current=True).first()
+    if not profile:
+        return JsonResponse({'status': 'error', 'message': 'StudentProfile not found'}, status=404)
+
+    resume_obj = get_object_or_404(StudentResume, id=resume_id, student=profile)
+    old_name = resume_obj.resume_file.name if resume_obj.resume_file else ''
+    storage = resume_obj.resume_file.storage if resume_obj.resume_file else None
+    was_primary = resume_obj.is_primary
+    resume_obj.delete()
+
+    remaining = list(StudentResume.objects.filter(student=profile))
+    next_active = None
+    if remaining:
+        if was_primary:
+            next_active = remaining[0]
+            next_active.is_primary = True
+            next_active.save(update_fields=['is_primary', 'updated_at'])
+        else:
+            next_active = next((r for r in remaining if r.is_primary), remaining[0])
+        profile.resume.name = next_active.resume_file.name if next_active.resume_file else ''
+        profile.resume_data = next_active.resume_data if isinstance(next_active.resume_data, dict) else {}
+        profile.save(update_fields=['resume', 'resume_data'])
+    else:
+        profile.resume = None
+        profile.resume_data = {}
+        profile.save(update_fields=['resume', 'resume_data'])
+
+    _safe_delete_unreferenced_resume_file(storage, old_name)
+
+    return JsonResponse({
+        'status': 'success',
+        'resumes': [_serialize_student_resume(r) for r in remaining],
+        'active_resume_id': str(next_active.id) if next_active else '',
+    })
+
+
+@login_required
+@require_POST
+@user_passes_test(is_student)
+@feature_required('enable_resumes', 'Resume Builder & Analyzer')
+def generate_ats_resume(request):
+    """
+    Generate a clean, single-column, selectable-text ATS-friendly PDF resume,
+    create or update the selected StudentResume + StudentProfile,
+    and return the PDF bytes for download.
+    """
+    import json
+    import re
+    from django.core.files.base import ContentFile
+    from student.ats_resume import build_ats_resume_pdf
+
+    try:
+        payload = json.loads(request.body or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({'status': 'error', 'message': 'Invalid JSON payload'}, status=400)
+
+    if not isinstance(payload, dict):
+        return JsonResponse({'status': 'error', 'message': 'Invalid payload structure'}, status=400)
+
+    full_name = str(payload.get('full_name') or '').strip()
+    email = str(payload.get('email') or '').strip()
+    if not full_name or not email:
+        return JsonResponse({'status': 'error', 'message': 'Full name and email are required.'}, status=400)
+
+    pdf_bytes = build_ats_resume_pdf(payload)
+    safe_name = re.sub(r'[^A-Za-z0-9_-]+', '_', full_name).strip('_') or 'student'
+    filename = f"{safe_name}_ATS_resume.pdf"
+
+    profile = StudentProfile.objects.filter(user=request.user, is_current=True).first()
+    resume_url = ''
+    saved_resume_id = ''
+    saved_resume_title = ''
+    if profile:
+        resume_id = str(payload.get('resume_id') or '').strip()
+        req_title = str(payload.get('resume_title') or '').strip()
+
+        resume_obj = None
+        if resume_id:
+            resume_obj = StudentResume.objects.filter(id=resume_id, student=profile).first()
+
+        old_obj_file = resume_obj.resume_file.name if (resume_obj and resume_obj.resume_file) else ''
+        storage = profile.resume.storage
+
+        if resume_obj is None:
+            resolved_title = (req_title or f"{full_name} - ATS Resume")[:120]
+            resume_obj = StudentResume(student=profile, title=resolved_title, is_primary=True)
+        else:
+            resume_obj.title = (req_title or resume_obj.title or f"{full_name} - ATS Resume")[:120]
+            resume_obj.is_primary = True
+
+        clean_payload = {**payload, 'resume_title': resume_obj.title}
+        clean_payload.pop('resume_id', None)
+
+        StudentResume.objects.filter(student=profile).exclude(id=resume_obj.id).update(is_primary=False)
+        resume_obj.resume_data = clean_payload
+        resume_obj.resume_file.save(filename, ContentFile(pdf_bytes), save=False)
+        resume_obj.save()
+
+        profile.resume_data = clean_payload
+        profile.resume.name = resume_obj.resume_file.name
+        profile.save(update_fields=['resume', 'resume_data'])
+
+        if old_obj_file and old_obj_file != resume_obj.resume_file.name:
+            _safe_delete_unreferenced_resume_file(storage, old_obj_file)
+
+        saved_resume_id = str(resume_obj.id)
+        saved_resume_title = resume_obj.title
+        try:
+            resume_url = resume_obj.resume_file.url
+        except ValueError:
+            resume_url = ''
+
+    resp = HttpResponse(pdf_bytes, content_type='application/pdf')
+    resp['Content-Disposition'] = f'attachment; filename="{filename}"'
+    resp['X-Resume-Saved'] = 'true' if profile else 'false'
+    if saved_resume_id:
+        resp['X-Resume-Id'] = saved_resume_id
+    if saved_resume_title:
+        resp['X-Resume-Title'] = saved_resume_title
+    if resume_url:
+        resp['X-Resume-Url'] = resume_url
+    return resp
 
 @login_required
 @user_passes_test(is_student)
